@@ -41,6 +41,7 @@ function limiter(perMinute: number) {
     const who: string = (res.locals.user as User | undefined)?.id ?? req.ip ?? '';
     const count = (hits.get(who) ?? 0) + 1;
     hits.set(who, count);
+    if (count > perMinute) res.set('retry-after', '60');
     next(count > perMinute ? new AppError('TOO_MANY_REQUESTS', 'Too many requests. Wait a minute and try again.') : undefined);
   };
 }
@@ -68,7 +69,8 @@ export function createApp(db: Db, model?: Model) {
       },
     },
   });
-  app.all('/mcp', bearer, (req, res) => void mcp(req, res, req.body));
+  // Generous for any assistant (Genie uses it too), but one runaway client cannot slow everyone down.
+  app.all('/mcp', bearer, (req, res, next) => { res.locals.user = req.auth!.extra!.user; next(); }, limiter(600), (req, res) => void mcp(req, res, req.body));
 
   app.post('/api/eval/token', limiter(300), async (req, res) => {
     const user = await createUser(db, parse(profileShape, req.body));
