@@ -1,6 +1,6 @@
 # What the real AI got wrong, and what changed
 
-Master plan item E-06. All runs were on 26 December 2026 on a laptop, with the free Gemini tier. Scores come from code that reads the saved cart and orders, not from the AI. The latest results are in [evals/results.md](../evals/results.md) and [evals/journeys.md](../evals/journeys.md).
+Master plan item E-06. The runs were on 26 and 27 December 2026 on a laptop, with the free Gemini tier. Scores come from code that reads the saved cart and orders, not from the AI. The latest results are in [evals/results.md](../evals/results.md) and [evals/journeys.md](../evals/journeys.md).
 
 ## Runs of the 40 official requests
 
@@ -10,6 +10,8 @@ Master plan item E-06. All runs were on 26 December 2026 on a laptop, with the f
 | 2 | 38 of 40 | 0 | One at a time, after the first four fixes below. Failed: 2 and 5 |
 | 3 | 38 of 40 | 0 | After the cut-off and guessed-cuisine fixes. Failed: 2 and 34 |
 | 4 | 40 of 40 | 0 | After the order-request and cheapest-dish fixes |
+| 5 | 38 of 40 | 0 | Backup model alone, because the main one had used up its day. Both failures were the provider not answering |
+| 6 | 40 of 40 | 0 | 27 December, current instructions, both models |
 
 The scorer was also corrected between runs 1 and 2, so part of the rise comes from that. See the last section.
 
@@ -26,6 +28,9 @@ The scorer was also corrected between runs 1 and 2, so part of the rise comes fr
 | "Get me a light jain lunch" got a list and "which one?" in runs 2 and 3 | The AI did not reliably follow the rule that "get me" means order | Code recognises a request to order and tells the AI. A preview and a yes are still required | `test/agent.test.ts` |
 | "A dessert under 150" in Hyderabad ended with no offer | Nothing this user can eat costs ₹150 or less there, so the server had nothing to suggest | The server names the cheapest dish they can have and says it is above the limit | `test/noresult.test.ts`, `test/agent.test.ts` |
 | Conversations J05 and J09 stopped with "could not answer just now" | Both free models were unavailable at once. Our wait for the main model also restarted from zero after the backup hung, so Genie gave up too early | The wait is now measured from when the provider announced it. A real outage of both models still ends in an honest error | `test/outage.test.ts` |
+| "order one idli sambar under 600" was previewed, but the ₹600 limit was not saved (P3, English and Hinglish) | The AI had to pass the limit on, and it forgot | Code now takes money and time limits from the user's own message when a dish is added | `test/agent.test.ts` |
+| "Order my usual" previewed Idli Sambar (Regular), but the past order was Idli Sambar | The right dish was only a hint, and the AI searched by name instead | Code refuses any other dish until the usual one is in the cart | `test/usual.test.ts` |
+| With the main model used up for the day, one stalled call to the backup ended the AI's answer | Every message tried the used-up model first, and a stalled call was never repeated | A used-up model rests until its limit frees up, checked at least hourly. If only one model is left, a stalled call is repeated once | `test/outage.test.ts` |
 
 ## Limits of these numbers
 

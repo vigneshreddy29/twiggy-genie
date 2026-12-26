@@ -82,6 +82,8 @@ The server cannot see an outside assistant's conversation. It records such order
 
 Genie is an ordinary client of this same `/mcp` endpoint, with its own short-lived token. The web API calls the same functions. No client has a way around the rules.
 
+Genie's own chat, `/api/chat`, is only for a person signed in on the website. A token from this page gets `PERSON_ONLY` there.
+
 ## Repeat the check
 
 ```bash

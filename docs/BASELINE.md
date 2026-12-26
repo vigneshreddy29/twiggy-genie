@@ -35,4 +35,10 @@ All 16 were reproduced on `3efcec4` before anything was changed, although every 
 | DF-15 | S-03 | "Order it, no nuts please": if the AI went straight to preview, the allergy was missed | Unsafe preview | yes; `test/constraints.test.ts` (Genie saves first) |
 | DF-16 | AI-04 | If the reply was lost after an order was saved, the user was told nothing was ordered | False message | yes; `test/consent.test.ts` (reply is lost) |
 
+Found later, on `ce1ff3a`, while all 216 tests passed:
+
+| Id | Task | What happened | Observed | Fixed, with test |
+|---|---|---|---|---|
+| DF-17 | O-01, O-02, M-06 | An evaluator's or assistant's token could send "yes" to `/api/chat`, and could read or erase the conversation there | Order placed and recorded as `user_reply_in_genie` | yes; `test/provenance.test.ts` |
+
 DF-16 was found twice. The first fix covered only the chat route; the new test then showed that the MCP layer made the same false claim.
