@@ -65,7 +65,8 @@ export async function readCart(sql: Sql, user: User) {
     restaurant_name: restaurant?.name ?? null,
     items,
     total: items.reduce((sum, i) => sum + i.line_total, 0),
-    eta_minutes: restaurant ? Math.max(...items.map((i) => i.prep_minutes)) + travelMinutes(restaurant, user) : null,
+    // No time is given for a restaurant in another city: it cannot deliver, so any number would mislead.
+    eta_minutes: restaurant && restaurant.city === user.city ? Math.max(...items.map((i) => i.prep_minutes)) + travelMinutes(restaurant, user) : null,
     limits, version: cart!.version, group: group?.view ?? null,
   };
   servingsOf.set(result, group?.servings ?? items.map((i) => ({ dish_id: i.dish_id, for_whom: null, eater: host })));

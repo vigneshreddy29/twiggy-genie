@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError, DIETS, api, nice, rupees } from './api.ts';
+import type { Place } from './location.ts';
 import { PHOTOS } from './photos.ts';
 
 export const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: 'This page had a problem. Reload it and try again.' }));
@@ -55,7 +56,7 @@ export function Dish({ dish, refresh, first, children }: { dish: any; refresh?: 
   </li>;
 }
 
-export interface Choices { cities: string[]; diets: string[]; allergens: string[] }
+export interface Choices { cities: string[]; places: Place[]; diets: string[]; allergens: string[] }
 export function DietAndAllergies({ choices, diet, allergens, onDiet, onAllergens }: { choices: Choices; diet: string; allergens: string[]; onDiet: (d: string) => void; onAllergens: (a: string[]) => void }) {
   const others = allergens.filter((a) => !choices.allergens.includes(a));
   return <>

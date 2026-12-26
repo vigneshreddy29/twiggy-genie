@@ -34,7 +34,7 @@ export function useReceipt(preview: any, version: number, onStatus: (now: string
 }
 
 /** The review page. It shows and asks; only the server can turn the approval into an order. */
-export function Checkout({ preview, status, active, refresh, onAgain, onPlaced, onBack, onProfile }: { preview: any; status: ReturnType<typeof useReceipt>; active: any[]; refresh: () => Promise<unknown>; onAgain: () => Promise<void>; onPlaced: () => void; onBack: () => void; onProfile: () => void }) {
+export function Checkout({ cart, onCart, preview, status, active, refresh, onAgain, onPlaced, onBack, onProfile }: { cart: any; onCart: () => void; preview: any; status: ReturnType<typeof useReceipt>; active: any[]; refresh: () => Promise<unknown>; onAgain: () => Promise<void>; onPlaced: () => void; onBack: () => void; onProfile: () => void }) {
   const [error, setError] = useState<ApiError | null>(null);
   const [second, setSecond] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,8 +48,9 @@ export function Checkout({ preview, status, active, refresh, onAgain, onPlaced, 
   const now: string | undefined = receipt?.now;
   const open = now === 'awaiting_confirmation';
   const old = now === 'stale' || now === 'expired';
+  const stranded = cart?.deliverable === false;
   return <section className={`checkout ${now ?? ''}`}><header><button type="button" className="link" onClick={onBack}>Back to Genie</button><h1>Review your order</h1></header>
-    {old && <div className="invalid" role="alert"><p><b>{now === 'stale' ? 'Your order changed after this preview.' : 'This preview is more than 10 minutes old.'}</b> It can no longer be approved. Check the order again to see the current items, price and rules.</p><button type="button" className="primary" disabled={busy} onClick={() => void run(onAgain)}>{busy ? 'Checking' : 'Check the order again'}</button></div>}
+    {stranded ? <div className="invalid" role="alert"><p><b>You changed the delivery city to {cart.deliver_to}.</b> {cart.restaurant_name} is in {cart.restaurant_city} and cannot deliver there, so this order can no longer be approved.</p><button type="button" className="primary" onClick={onCart}>See your options</button></div> : old && <div className="invalid" role="alert"><p><b>{now === 'stale' ? 'Your order changed after this preview.' : 'This preview is more than 10 minutes old.'}</b> It can no longer be approved. Check the order again to see the current items, price and rules.</p><button type="button" className="primary" disabled={busy} onClick={() => void run(onAgain)}>{busy ? 'Checking' : 'Check the order again'}</button></div>}
     <div className="checkout-items" aria-disabled={old}>
       <h2>{preview.restaurant_name}</h2>
       <ul>{preview.items.map((i: any) => <li key={i.dish_id}><Photo name={i.name} /><span className="grow"><b>{i.name}</b><span className="muted">{i.quantity} × {rupees(i.price)}</span></span><span>{rupees(i.price * i.quantity)}</span></li>)}</ul>
@@ -70,7 +71,7 @@ export function Checkout({ preview, status, active, refresh, onAgain, onPlaced, 
 }
 
 /** One ticket from request to delivery: the rules, then the food, then the approval, then the order. */
-export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMenu, onProfile }: { data: any; preview: any; status: ReturnType<typeof useReceipt>; refresh: () => Promise<unknown>; onReview: () => Promise<void>; onOpen: () => void; onMenu: () => void; onProfile: () => void }) {
+export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMenu, onProfile, onMove }: { onMove: (city: string) => Promise<void>; data: any; preview: any; status: ReturnType<typeof useReceipt>; refresh: () => Promise<unknown>; onReview: () => Promise<void>; onOpen: () => void; onMenu: () => void; onProfile: () => void }) {
   const { cart, rules, order } = data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -79,19 +80,23 @@ export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMen
   const set = (dish_id: string, quantity: number) => run(async () => { await api('POST', '/cart', { dish_id, quantity, mode: 'set' }); await refresh(); });
   const moving = order && !['DELIVERED', 'CANCELLED'].includes(order.status);
   const now = preview && status.receipt?.now;
+  const stranded = !cart.deliverable;
   return <div className="ticket">
     <Ledger active={rules.active} refresh={refresh} onEditProfile={onProfile} />
     <section className="food" aria-busy={busy} aria-label="Cart"><h2>{cart.items.length ? cart.restaurant_name : 'Your order'}</h2>
       {!cart.items.length ? <p className="muted">Nothing here yet. Ask Genie, or <button type="button" className="link" onClick={onMenu}>browse the menu</button>.</p> : <>
         <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><span className="grow">{i.name}<span className="muted">{rupees(i.price)} each</span></span>
-          {cart.group ? <span>× {i.quantity}</span> : <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite" key={i.quantity}>{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}
+          {cart.group || stranded ? <span>× {i.quantity}</span> : <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite" key={i.quantity}>{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}
           <span className="money">{rupees(i.line_total)}</span></li>)}</ul>
         {cart.group && <><People list={cart.group.assignments} />{!cart.group.up_to_date && <p className="reason">Someone changed their entry. Choose dishes again on the group page.</p>}</>}
-        <p className="total"><span>Total<span className="muted">about {cart.eta_minutes} min</span></span><b key={cart.total}>{rupees(cart.total)}</b></p>
+        <p className="total"><span>Total{!stranded && <span className="muted">about {cart.eta_minutes} min</span>}</span><b key={cart.total}>{rupees(cart.total)}</b></p>
         <Problem error={error} />
+        {stranded ? <div className="caution" role="status"><p><b>{cart.restaurant_name} is in {cart.restaurant_city}</b> and cannot deliver to {cart.deliver_to}. Nothing here can be ordered.</p>
+          <button type="button" className="primary wide" disabled={busy} onClick={() => void run(async () => { await api('DELETE', '/cart'); await refresh(); onMenu(); })}>Start again in {cart.deliver_to}</button>
+          <button type="button" className="link" disabled={busy} onClick={() => void run(() => onMove(cart.restaurant_city))}>Deliver in {cart.restaurant_city} instead</button></div> : <>
         {(now === 'stale' || now === 'expired') && <p className="reason" role="status">{now === 'stale' ? 'You changed the order, so the last preview is no longer valid.' : 'The last preview has expired.'}</p>}
         {now === 'awaiting_confirmation' ? <button type="button" className="primary wide" onClick={onOpen}>Review and approve</button> : <button type="button" className="primary wide" disabled={busy} onClick={() => void run(onReview)}>{busy ? 'Checking' : now ? 'Check the order again' : 'Review order'}</button>}
-        <button type="button" className="link" disabled={busy} onClick={() => void run(async () => { await api('DELETE', '/cart'); await refresh(); })}>Empty cart</button>
+        <button type="button" className="link" disabled={busy} onClick={() => void run(async () => { await api('DELETE', '/cart'); await refresh(); })}>Empty cart</button></>}
       </>}
     </section>
     {order && (moving || !cart.items.length) && <Tracking order={order} refresh={refresh} />}

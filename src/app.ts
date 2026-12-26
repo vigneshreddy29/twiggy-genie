@@ -17,7 +17,7 @@ import { evidence, runScenario } from './lab.ts';
 import { MAX_QUANTITY_EACH } from './allocate.ts';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { catalogue } from './catalogue.ts';
+import { catalogue, cities } from './catalogue.ts';
 import { LABELLED } from './safety.ts';
 import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
 import { getMenu, readAs } from './search.ts';
@@ -68,6 +68,7 @@ export function createApp(db: Db, model?: Model) {
   app.use(express.json({ limit: '100kb' }));
   app.use((_req, res, next) => {
     res.set({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+      'permissions-policy': 'geolocation=(self)', // the page may ask where someone is; anything embedded may not
       'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
     next();
   });
@@ -97,7 +98,8 @@ export function createApp(db: Db, model?: Model) {
 
   // --- Accounts ---
   app.get('/api/choices', (_req, res) => {
-    res.json({ cities: [...new Set(catalogue.restaurants.map((r) => r.city))].sort(), diets: ['nonveg', 'eggetarian', 'veg', 'jain'], allergens: [...LABELLED, 'fish'].sort() });
+    // With the city centres the browser finds the nearest one itself, so nobody's coordinates need to be sent here.
+    res.json({ cities: cities.map((c) => c.name).sort(), places: cities.toSorted((a, b) => a.name.localeCompare(b.name)), diets: ['nonveg', 'eggetarian', 'veg', 'jain'], allergens: [...LABELLED, 'fish'].sort() });
   });
   const startSession = async (res: Response, user: User) => {
     res.cookie('twiggy', await issueToken(db, user.id, 'session'), {
@@ -163,7 +165,12 @@ export function createApp(db: Db, model?: Model) {
     const limits = await readLimits(db, me(res).id);
     res.json(getMenu(me(res), req.params.id, limits.avoid_allergens, limits.diet));
   });
-  api.get('/cart', async (_req, res) => { res.json(await readCart(db, me(res))); });
+  // The screen also needs to know if a cart was left behind in another city. The MCP tool's answer stays as it is.
+  api.get('/cart', async (_req, res) => {
+    const cart = await readCart(db, me(res));
+    const city = cart.restaurant_id ? catalogue.restaurant.get(cart.restaurant_id)!.city : null;
+    res.json({ ...cart, restaurant_city: city, deliver_to: me(res).city, deliverable: city === null || city === me(res).city });
+  });
   api.post('/cart', async (req, res) => { res.json(await changeCart(db, me(res), parse(cartInput, req.body), source(res))); });
   // The person clearing their own cart also ends this order's limits. Allergies stay until removed one by one.
   api.delete('/cart', async (_req, res) => {
@@ -211,7 +218,8 @@ export function createApp(db: Db, model?: Model) {
       tools = await connectTools(`http://127.0.0.1:${req.socket.localPort}/mcp`, token);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
       try {
-        await runTurn(state, message, tools, model, send);
+        state.seen = state.seen.filter((d) => catalogue.restaurant.get(catalogue.dish.get(d.dish_id)?.restaurant_id ?? '')?.city === user.city);
+        await runTurn(state, message, tools, model, send, user.city);
       } catch (error) {
         log.error = error instanceof Error ? error.message : 'unknown';
         // The order may have been saved even though the answer was lost, so look before saying anything about it.

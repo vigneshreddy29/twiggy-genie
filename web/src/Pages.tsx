@@ -3,6 +3,7 @@ import { type ApiError, api, nice, rupees } from './api.ts';
 import { asError, type Choices, DietAndAllergies, Dish, Photo, Problem } from './parts.tsx';
 import { Checks, STAMP } from './Order.tsx';
 import { type Asked, Evidence, Reading, Recovery, Rule } from './Rules.tsx';
+import { CityField, keptCity } from './Location.tsx';
 import { PHOTOS } from './photos.ts';
 
 const FILTERS: [name: string, filter: object][] = [['Vegetarian', { veg_only: true }], ['Up to ₹200', { max_price: 200 }], ['Within 30 minutes', { max_eta_minutes: 30 }], ['Spicy', { min_spice: 3 }]];
@@ -110,7 +111,7 @@ const READ: [words: string, type: string, value: string, then: string][] = [
 ];
 export function Welcome({ choices, onIn, ended }: { choices: Choices; onIn: () => Promise<void>; ended?: boolean }) {
   const [mode, setMode] = useState<'guest' | 'signup' | 'login'>(ended ? 'login' : 'guest');
-  const [form, setForm] = useState({ email: '', password: '', name: '', diet: 'nonveg', allergens: [] as string[], city: choices.cities[0]!, address: '', budget: '500' });
+  const [form, setForm] = useState({ email: '', password: '', name: '', diet: 'nonveg', allergens: [] as string[], city: keptCity(choices.cities) ?? choices.cities[0]!, address: '', budget: '500' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const set = (part: Partial<typeof form>) => setForm({ ...form, ...part });
@@ -134,7 +135,7 @@ export function Welcome({ choices, onIn, ended }: { choices: Choices; onIn: () =
       <form className="start" onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{mode === 'login' ? 'Log in' : 'Set your rules once'}</h2>
         {ended && <p className="caution" role="status">Your session ended. Log in to get your cart back. If you were a guest, start new.</p>}
         {mode !== 'login' && <><DietAndAllergies choices={choices} diet={form.diet} allergens={form.allergens} onDiet={(diet) => set({ diet })} onAllergens={(allergens) => set({ allergens })} />
-          <div className="pair"><label>City<select value={form.city} onChange={(e) => set({ city: e.target.value })}>{choices.cities.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <div className="pair"><CityField places={choices.places} value={form.city} onChange={(city) => setForm((f) => ({ ...f, city }))} />
             <label>Usual budget, ₹<input type="number" inputMode="numeric" min={1} max={100000} required value={form.budget} onChange={(e) => set({ budget: e.target.value })} /></label></div></>}
         {mode === 'signup' && <><label>Name (optional)<input value={form.name} maxLength={60} autoComplete="name" onChange={(e) => set({ name: e.target.value })} /></label>
           <label>Delivery address (optional)<input value={form.address} maxLength={200} autoComplete="street-address" onChange={(e) => set({ address: e.target.value })} /></label></>}

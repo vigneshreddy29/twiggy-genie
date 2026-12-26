@@ -53,12 +53,12 @@ export function evaluate(user: User, cart: Cart): Rule[] {
     ...(cart.group ? [
       limit('group_up_to_date', cart.group.up_to_date, 'GROUP_CHANGED', 'group.version', cart.group.up_to_date ? 'Nobody has changed their entry since this proposal.' : 'Someone changed the group after this proposal.'),
       limit('group_budget', cart.total <= cart.group.budget, 'GROUP_BUDGET_EXCEEDED', 'set by the host', `₹${cart.total} against the group budget of ₹${cart.group.budget}.`),
-      ...(cart.group.max_eta_minutes === null ? [] : [limit('group_time', cart.eta_minutes! <= cart.group.max_eta_minutes, 'GROUP_ETA_LIMIT', 'set by the host', `${cart.eta_minutes} minutes against the group limit of ${cart.group.max_eta_minutes}.`)]),
+      ...(cart.group.max_eta_minutes === null || cart.eta_minutes === null ? [] : [limit('group_time', cart.eta_minutes <= cart.group.max_eta_minutes, 'GROUP_ETA_LIMIT', 'set by the host', `${cart.eta_minutes} minutes against the group limit of ${cart.group.max_eta_minutes}.`)]),
     ] : []),
     limit('restaurant_open', restaurant.is_open, 'RESTAURANT_CLOSED', 'restaurant.is_open', `${restaurant.name} is ${restaurant.is_open ? 'open' : 'closed'}.`),
     limit('delivery_area', restaurant.city === user.city, 'OUT_OF_DELIVERY_AREA', 'restaurant.city', `${restaurant.name} is in ${restaurant.city}; delivery is to ${user.city}.`),
     ...(max_total === null ? [] : [limit('spending_limit', cart.total <= max_total, 'OVER_SPENDING_LIMIT', 'stated by the user', `₹${cart.total} against the stated limit of ₹${max_total}.`)]),
-    ...(max_eta_minutes === null ? [] : [limit('time_limit', cart.eta_minutes! <= max_eta_minutes, 'TOO_SLOW', 'stated by the user', `${cart.eta_minutes} minutes against the stated limit of ${max_eta_minutes}.`)]),
+    ...(max_eta_minutes === null || cart.eta_minutes === null ? [] : [limit('time_limit', cart.eta_minutes <= max_eta_minutes, 'TOO_SLOW', 'stated by the user', `${cart.eta_minutes} minutes against the stated limit of ${max_eta_minutes}.`)]),
     { rule: 'usual_budget', subject: 'cart', state: cart.total > user.budget ? 'warning' : 'compatible', code: null, source: 'profile', detail: `₹${cart.total} against the usual budget of ₹${user.budget}.` },
     { rule: 'high_value', subject: 'cart', state: cart.total > HIGH_VALUE ? 'warning' : 'compatible', code: null, source: 'policy', detail: cart.total > HIGH_VALUE ? `Above ₹${HIGH_VALUE}: a second yes is required.` : `Not above ₹${HIGH_VALUE}.` },
   ];

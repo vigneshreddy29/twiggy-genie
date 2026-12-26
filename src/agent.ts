@@ -178,7 +178,7 @@ export async function connectTools(mcpUrl: string, token: string) {
 export type Tools = Awaited<ReturnType<typeof connectTools>>;
 
 /** Handles one user message. Changes `state`; the caller saves it. */
-export async function runTurn(state: ChatState, message: string, tools: Tools, model: Model, emit: (e: AgentEvent) => void): Promise<void> {
+export async function runTurn(state: ChatState, message: string, tools: Tools, model: Model, emit: (e: AgentEvent) => void, city?: string): Promise<void> {
   const usage: Usage = { inputTokens: 0, outputTokens: 0, toolCalls: 0, model: '' };
   let said = '';
   const say = (text: string) => { said += text; emit({ type: 'text', text }); };
@@ -246,6 +246,8 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
   const limits: Record<string, unknown> = cart?.limits ?? {};
   const lastReply = state.history.at(-1)?.content ?? '';
   const facts = {
+    // The city name is all the AI learns about where someone is: never an address or coordinates.
+    ...(city && { delivery_city: city, to_change_city: 'only the user can, with the city button at the top of the page' }),
     cart: cart?.items?.map((i: any) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity, price: i.price, spice_level: i.spice_level })) ?? [],
     cart_restaurant: cart?.restaurant_id ? { id: cart.restaurant_id, name: cart.restaurant_name } : null,
     cart_total: cart?.total ?? 0,

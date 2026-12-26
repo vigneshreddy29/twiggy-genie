@@ -5,6 +5,7 @@ import { Chat, type Line } from './Chat.tsx';
 import { Checkout, STAGE_WORDS, Ticket, Tracking, useReceipt } from './Order.tsx';
 import { Group, Join } from './Group.tsx';
 import { Lab } from './Lab.tsx';
+import { keepCity, Locator } from './Location.tsx';
 import { Account, Menu, Receipts, Welcome } from './Pages.tsx';
 import { asError, type Choices, Problem } from './parts.tsx';
 import './style.css';
@@ -22,6 +23,7 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   const onStatus = useCallback((now: string) => { if (now !== 'awaiting_confirmation') setWaiting(false); }, []);
   const status = useReceipt(preview, version, onStatus);
   const [error, setError] = useState<ApiError | null>(null);
+  const city = useRef(user.city); city.current = user.city;
   const last = useRef<{ id: string; status: string } | null>(null);
 
   const latest = useCallback(() => api('GET', '/orders/latest').catch((e) => { if (asError(e).code === 'ORDER_NOT_FOUND') return null; throw e; }), []);
@@ -35,9 +37,10 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
     try {
       const [cart, rules, order] = await Promise.all([api('GET', '/cart'), api('GET', '/constraints'), latest()]);
       notice(order); setData({ cart, rules, order }); setVersion((v) => v + 1); setError(null);
+      if (cart.deliver_to !== city.current) void reload(); // changed in another tab
       return { cart, rules, order };
     } catch (e) { const problem = asError(e); if (problem.code === 'LOGIN_REQUIRED') onOut(true); else setError(problem); return null; }
-  }, [latest, notice, onOut]);
+  }, [latest, notice, onOut, reload]);
   useEffect(() => {
     void refresh();
     api('GET', '/chat').then((c) => { setLines(c.history.map((h: any) => ({ who: h.role === 'user' ? 'you' : 'genie', text: h.content }))); setWaiting(c.waiting_for_yes); }, () => {});
@@ -56,18 +59,26 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   const go = useCallback((v: View) => { setView(v); window.scrollTo(0, 0); void refresh(); }, [refresh]);
   const review = async () => { setPreview(await api('POST', '/orders/preview')); setWaiting(false); await refresh(); };
   const open = async () => { await review(); go('review'); };
+  /** The server clears the old address and makes any open preview invalid; this shows it everywhere at once. */
+  const move = async (to: string) => {
+    try { await api('PUT', '/me', { city: to }); } catch (e) { if (asError(e).code === 'LOGIN_REQUIRED') return onOut(true); throw e; }
+    keepCity(to); setWaiting(false);
+    const note = 'Now delivering in ';
+    setLines((l) => { const before = l.at(-1)?.who === 'news' && l.at(-1)!.text.startsWith(note) ? l.slice(0, -1) : l; return before.length ? [...before, { who: 'news', text: `${note}${to}. Dishes shown earlier may not be available here.` }] : l; });
+    await reload(); await refresh();
+  };
   const count = data?.cart.items.reduce((n: number, i: any) => n + i.quantity, 0) ?? 0;
   const active = data?.rules.active ?? [];
   const withTicket = ['chat', 'menu', 'group', 'cart'].includes(view);
-  const ticket = !data ? !error && <p role="status">Loading your cart</p> : <Ticket data={data} preview={preview} status={status} refresh={refresh} onReview={open} onOpen={() => go('review')} onMenu={() => go('menu')} onProfile={() => go('account')} />;
+  const ticket = !data ? !error && <p role="status">Loading your cart</p> : <Ticket data={data} preview={preview} status={status} refresh={refresh} onReview={open} onOpen={() => go('review')} onMenu={() => go('menu')} onProfile={() => go('account')} onMove={move} />;
   return <div className={`app show-${view}${withTicket ? '' : ' alone'}`}>
-    <header className="top"><span className="brand">Twiggy Genie</span>
+    <header className="top"><span className="brand">Twiggy Genie</span><Locator user={user} places={choices.places} onMove={move} onAddress={() => go('account')} />
       <nav aria-label="Main">{VIEWS.map(([v, name]) => <button key={v} type="button" className={`to-${v}`} aria-current={view === v || (v === 'cart' && view === 'review') ? 'page' : undefined} onClick={() => go(v)}>{name}{v === 'cart' && count > 0 && <b>{rupees(data!.cart.total)}</b>}</button>)}</nav>
-      <a href="/judge">Verification Lab</a><button type="button" className="to-account" aria-current={view === 'account' ? 'page' : undefined} onClick={() => go('account')}>{user.name || 'Profile'}<span className="muted">{user.city}</span></button></header>
+      <a href="/judge">Verification Lab</a><button type="button" className="to-account" aria-current={view === 'account' ? 'page' : undefined} onClick={() => go('account')}>{user.name || 'Profile'}</button></header>
     <main>
       {view === 'menu' ? <Menu refresh={refresh} version={version} active={active} /> : view === 'group' ? <Group refresh={refresh} onReady={open} /> : view === 'receipts' ? <Receipts version={version} />
         : view === 'account' ? <Account user={user} choices={choices} onSaved={async () => { await reload(); await refresh(); }} onLogout={() => { api('POST', '/logout').then(() => onOut(), (e) => setError(asError(e))); }} />
-          : view === 'review' ? (preview ? <Checkout preview={preview} status={status} active={active} refresh={refresh} onAgain={review} onPlaced={() => { setPreview(null); setWaiting(false); }} onBack={() => go('chat')} onProfile={() => go('account')} />
+          : view === 'review' ? (preview ? <Checkout cart={data?.cart} onCart={() => go('cart')} preview={preview} status={status} active={active} refresh={refresh} onAgain={review} onPlaced={() => { setPreview(null); setWaiting(false); }} onBack={() => go('chat')} onProfile={() => go('account')} />
             : data?.order ? <Tracking full order={data.order} refresh={refresh} /> : <section className="page narrow"><h1>Nothing to review</h1><p>Your cart has no preview yet.</p><button type="button" className="primary" onClick={() => go('chat')}>Ask Genie</button></section>)
             : <Chat name={user.email ? user.name : ''} city={user.city} active={active} lines={lines} setLines={setLines} waiting={waiting} setWaiting={setWaiting} refresh={refresh} onPreview={setPreview} onReview={preview ? () => go('review') : undefined} />}
       {!withTicket && <Problem error={error} retry={() => void refresh()} />}
