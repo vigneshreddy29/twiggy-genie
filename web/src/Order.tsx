@@ -61,7 +61,7 @@ export function Slip({ preview, version, refresh, onAgain, onPlaced, onStatus }:
 export function Requirements({ rules, refresh, onEditProfile }: { rules: any; refresh: () => Promise<void>; onEditProfile: () => void }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const words = (r: any) => (r.type === 'diet' ? `${r.value === 'nonveg' ? 'Any' : r.value} diet` : r.type === 'allergen' ? `No ${nice(r.value)}` : r.type === 'max_total' ? `Up to ${rupees(Number(r.value))}` : `Within ${r.value} minutes`);
+  const words = (r: any) => (r.type === 'diet' ? `${r.value === 'nonveg' ? 'Any' : r.value[0].toUpperCase() + r.value.slice(1)} diet` : r.type === 'allergen' ? `No ${nice(r.value)}` : r.type === 'max_total' ? `Up to ${rupees(Number(r.value))}` : `Within ${r.value} minutes`);
   const remove = async (id: string) => { setError(null); try { await api('DELETE', `/constraints/${id}`); setAsking(null); await refresh(); } catch (e) { setError(asError(e)); } };
   return <section className="rules"><h2>Rules for this order</h2>
     <ul>{rules.active.map((r: any) => <li key={r.id}>

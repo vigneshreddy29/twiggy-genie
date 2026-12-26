@@ -40,6 +40,8 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
     void refresh();
     api('GET', '/chat').then((c) => { setLines(c.history.map((h: any) => ({ who: h.role === 'user' ? 'you' : 'genie', text: h.content }))); setWaiting(c.waiting_for_yes); }, () => {});
   }, [refresh]);
+  // An outside assistant can change the same cart, so look again when the person comes back.
+  useEffect(() => { const back = () => void refresh(); window.addEventListener('focus', back); return () => window.removeEventListener('focus', back); }, [refresh]);
   const moving = data?.order && !['DELIVERED', 'CANCELLED'].includes(data.order.status);
   useEffect(() => {
     if (!moving) return;
@@ -49,7 +51,7 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
 
   const review = async () => { setPreview(await api('POST', '/orders/preview')); setWaiting(false); await refresh(); };
   const again = () => { review().catch((e) => { setPreview(null); setError(asError(e)); }); };
-  const go = (v: View) => { setView(v); window.scrollTo(0, 0); };
+  const go = (v: View) => { setView(v); window.scrollTo(0, 0); void refresh(); };
   const count = data?.cart.items.reduce((n: number, i: any) => n + i.quantity, 0) ?? 0;
   return <div className={`app show-${view}`} data-view={view}>
     <header className="top"><span className="brand">Twiggy Genie</span><span className="muted">{user.city}</span></header>

@@ -14,12 +14,13 @@ States: NOT STARTED, IMPLEMENTED, LOCALLY VERIFIED, LIVE VERIFIED, BLOCKED. Noth
 | M6 | Eval script for at least 25 sample requests, with results | 10 | E-01 to E-04, E-06 | `evals/` | `test/judge.test.ts`, `evals/results.md`, `docs/EVAL_FAILURES.md` | Official 40 LOCALLY VERIFIED; wider suites are Phase 8 |
 | Engineering | Deployment, README, ARCHITECTURE.md, code quality, tests | 10 | Q-01 to Q-06 | | | NOT STARTED |
 | Eval token | `POST /api/eval/token` returns a fresh user's token that works as the MCP bearer token | in M3 | M-02 | `src/app.ts` | `test/mcp.test.ts`, `docs/mcp-trace.md` | LOCALLY VERIFIED |
-| G1 | Streaming replies with a readable tool trace | good to have | U-01 | `src/agent.ts`, `src/app.ts` | `test/agent.test.ts` | Server IMPLEMENTED, screen NOT STARTED |
+| G1 | Streaming replies with a readable tool trace | good to have | U-01 | `src/agent.ts`, `src/app.ts` | `test/agent.test.ts` | LOCALLY VERIFIED with a scripted AI; repeat with the real one |
 | G2 | Remembers preferences, such as "your usual" | good to have | | | | NOT STARTED |
-| G3 | Live order tracking pushed into the chat | good to have | U-01 | | | NOT STARTED |
-| Bonus | Group orders by shared link | part of 30 | D-07 | `src/groups.ts`, `src/allocate.ts` | `test/groups.test.ts`, `test/allocate.test.ts` | Server LOCALLY VERIFIED, screen NOT STARTED |
+| G3 | Live order tracking pushed into the chat | good to have | U-01 | `web/src/main.tsx` | Browser check | LOCALLY VERIFIED. The page asks for news every 4 seconds |
+| Bonus | Group orders by shared link | part of 30 | D-07 | `src/groups.ts`, `src/allocate.ts` | `test/groups.test.ts`, `test/allocate.test.ts`, browser check | LOCALLY VERIFIED |
 | Bonus | Hinglish | part of 30 | D-08 | `src/agent.ts`, `src/query.ts` | `test/hinglish.test.ts`, `evals/journeys.ts` (P1 to P8) | Code LOCALLY VERIFIED; paired runs with the real AI not finished |
-| Plan | Ranking with reasons, smallest change that would work, decision receipts | supports M2 and M5 | D-01 to D-06 | `src/ranking.ts`, `src/search.ts`, `src/receipts.ts` | `test/ranking.test.ts`, `test/quality.test.ts`, `test/receipts.test.ts` | Server LOCALLY VERIFIED, screen NOT STARTED |
+| Plan | Ranking with reasons, smallest change that would work, decision receipts | supports M2 and M5 | D-01 to D-06 | `src/ranking.ts`, `src/search.ts`, `src/receipts.ts` | `test/ranking.test.ts`, `test/quality.test.ts`, `test/receipts.test.ts`, browser check | LOCALLY VERIFIED |
+| Plan | Judge lab and evidence page at `/judge` | supports M5 and M6 | U-03 | `src/lab.ts`, `web/src/Judge.tsx` | `test/lab.test.ts`, browser check | LOCALLY VERIFIED |
 
 The brief does not split the 30 bonus marks between features. It says a bonus must work live, and that the project total is capped at 100.
 
@@ -37,9 +38,10 @@ The brief does not split the 30 bonus marks between features. It says a bonus mu
 | G6 real AI | LOCALLY VERIFIED | Repeat on the live site. The free limits (15 requests a minute, 500 a day) are too small for several users at once |
 | G7 MCP | LOCALLY VERIFIED | Repeat with MCP Inspector on the live site. Cursor and Claude Desktop are documented but not tested |
 | G8A ranking and recovery | LOCALLY VERIFIED | Repeat on the live site |
-| G8B receipts | LOCALLY VERIFIED | Show them on screen without the screen adding claims of its own (Phase 7) |
-| G8C group orders and Hinglish | IMPLEMENTED, tests pass | Finish the paired runs with the real AI and rerun the 40 official requests; the AI's free daily limit (500 requests) ran out on 26 December. The shared link needs its page (Phase 7) and a live check |
-| G9 to G13 | NOT STARTED | |
+| G8B receipts | LOCALLY VERIFIED | Repeat on the live site |
+| G8C group orders and Hinglish | IMPLEMENTED, tests pass | Finish the paired runs with the real AI and rerun the 40 official requests; the AI's free daily limit (500 requests) ran out on 26 December. Repeat the shared link on the live site |
+| G9 usable product | Screens LOCALLY VERIFIED on desktop and phone sizes with a scripted AI | A fresh user with the real AI, after the free daily limit resets |
+| G10 to G13 | NOT STARTED | |
 
 ## Trust boundary for consent
 
