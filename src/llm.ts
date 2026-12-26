@@ -15,7 +15,7 @@ async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onTex
   const res = await fetch(`${p.baseUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
-    body: JSON.stringify({ model: p.model, messages, tools, stream: true, stream_options: { include_usage: true }, temperature: 0.2 }),
+    body: JSON.stringify({ model: p.model, messages, tools, stream: true, stream_options: { include_usage: true } }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok || !res.body) throw new Error(`${p.model} answered ${res.status}`);
@@ -56,10 +56,10 @@ async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onTex
   return reply;
 }
 
-/** Reads LLM_* and, for the backup, LLM_BACKUP_*. Returns undefined when no key is set. */
+/** Reads LLM_* and LLM_BACKUP_*. The backup shares the main address and key unless it has its own. Undefined when no key is set. */
 export function modelFromEnv(env = process.env): Model | undefined {
   const providers = ['LLM', 'LLM_BACKUP'].flatMap((name): Provider[] => {
-    const [baseUrl, key, model] = [env[`${name}_BASE_URL`], env[`${name}_API_KEY`], env[`${name}_MODEL`]];
+    const [baseUrl, key, model] = [env[`${name}_BASE_URL`] || env.LLM_BASE_URL, env[`${name}_API_KEY`] || env.LLM_API_KEY, env[`${name}_MODEL`]];
     return baseUrl && key && model ? [{ baseUrl, key, model }] : [];
   });
   if (!providers.length) return undefined;
