@@ -48,15 +48,18 @@ export function DishArt({ name, size = 64 }: { name: string; size?: number }) {
 }
 
 /** The big plate on the front page is made from the same drawings. */
-const ON_PLATE: [string, number, number, number][] = [['Dal Makhani', 160, 34, 92], ['Kadai Paneer', 262, 86, 96], ['Prawn Curry', 278, 200, 88], ['Gulab Jamun', 206, 288, 86], ['Fruit Custard', 96, 284, 82], ['Lemon Rice', 34, 192, 92], ['Sprouts Chaat', 50, 84, 90]];
+const ON_PLATE: [string, number, number, number][] = [['Dal Makhani', 160, 34, 92], ['Kadai Paneer', 262, 86, 96], ['Prawn Curry', 280, 210, 86], ['Gulab Jamun', 200, 290, 84], ['Fruit Custard', 96, 284, 82], ['Lemon Rice', 34, 192, 92], ['Sprouts Chaat', 50, 84, 90]];
+const WRITTEN: [string, number, number][] = [['dal', 206, 143], ['paneer', 310, 199], ['prawns', 308, 309], ['jamun', 244, 287], ['custard', 138, 281], ['lemon rice', 82, 190], ['chaat', 112, 79]];
 export function Thali({ size }: { size?: number }) {
   return <svg className={size ? 'art' : 'thali'} viewBox="0 0 400 400" width={size} height={size} aria-hidden="true">
-    <circle cx="200" cy="200" r="196" fill="#EFEDFA" /><circle cx="200" cy="200" r="186" fill="#FFFFFF" /><circle cx="200" cy="200" r="176" fill="#F9F9FD" />
+    <g className="drawn"><circle cx="200" cy="200" r="196" fill="#EFEDFA" /><circle cx="200" cy="200" r="186" fill="#FFFFFF" /><circle cx="200" cy="200" r="176" fill="#F9F9FD" />
     <path d="M96 60A174 174 0 0 1 146 34" fill="none" stroke="#FFFFFF" strokeWidth="7" strokeLinecap="round" />
     {ON_PLATE.map(([name, x, y, s]) => <svg key={name} x={x} y={y} width={s} height={s} viewBox="0 0 64 64">{ART.find(([word]) => word.test(name))![1]}</svg>)}
     <ellipse cx="196" cy="206" rx="60" ry="56" fill="#D2CBF2" /><ellipse cx="194" cy="201" rx="57" ry="52" fill="#E9E6F9" />
     <g fill="#C2BAED" opacity=".8"><circle cx="168" cy="186" r="7" /><circle cx="205" cy="172" r="6" /><circle cx="222" cy="206" r="8" /><circle cx="184" cy="226" r="7" /><circle cx="194" cy="200" r="5" /></g>
     <path d="M238 236c16 4 22 18 16 34c-12-6-20-18-16-34z" fill="#B4AAE9" /><path d="M238 236c-3-7-8-9-13-8" stroke="#A5DCC8" strokeWidth="5" fill="none" strokeLinecap="round" />
+    </g>
+    {WRITTEN.map(([word, x, y]) => <text key={word} x={x} y={y} textAnchor="middle">{word}</text>)}
   </svg>;
 }
 

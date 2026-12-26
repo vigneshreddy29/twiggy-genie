@@ -103,7 +103,7 @@ export function Welcome({ choices, onIn }: { choices: Choices; onIn: () => Promi
     setBusy(false);
   };
   return <main className="welcome"><div className="pitch"><p className="brand">Twiggy Genie</p><h1>Bhookh lagi? Just tell Genie.</h1>
-    <p>Craving something spicy under ₹300? No peanuts, please? Say it like you’d say it to a friend. Genie finds it, checks it against your diet and allergies, and orders only when you say yes.</p><p><a href="/judge">Watch our safety checks run live</a></p><Thali /></div>
+    <p>“Kuch spicy, 300 ke andar, no peanuts.” That’s enough. Genie looks through the menus, leaves out what you can’t eat, and asks you before it orders.</p><p><a href="/judge">Watch our safety checks run live</a></p><Thali /></div>
     <form onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{fresh ? 'Create your account' : 'Log in'}</h2>
       <label>Email<input type="email" required autoComplete="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
       <label>Password<input type="password" required minLength={8} autoComplete={fresh ? 'new-password' : 'current-password'} value={form.password} onChange={(e) => set({ password: e.target.value })} /><span className="muted">At least 8 characters</span></label>

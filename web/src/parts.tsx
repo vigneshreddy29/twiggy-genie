@@ -41,9 +41,9 @@ export function Dish({ dish, refresh, why, children }: { dish: any; refresh?: ()
   return <li className={blocked ? 'dish blocked' : 'dish'}>
     <DishArt name={dish.name} size={72} />
     <div className="grow">
-      <div className="name"><VegMark type={dish.veg_type} /><strong>{dish.name}</strong></div>
+      <div className="name"><VegMark type={dish.veg_type} /><strong>{dish.name}</strong><i /><b className="price">{rupees(dish.price)}</b></div>
       {dish.restaurant_name && <div>{dish.restaurant_name}</div>}
-      <div><b className="price">{rupees(dish.price)}</b> <span className="muted">about {dish.eta_minutes} min, rated {dish.rating}, {SPICE[dish.spice_level]}</span></div>
+      <div className="muted">about {dish.eta_minutes} min, rated {dish.rating}, {SPICE[dish.spice_level]}</div>
       <div className="muted">{dish.allergens.length ? `Contains ${dish.allergens.map(nice).join(', ')}` : 'No allergens listed by the restaurant'}</div>
       {blocked && <div className="reason">{dish.why_not.join(' ')}</div>}
       {children}

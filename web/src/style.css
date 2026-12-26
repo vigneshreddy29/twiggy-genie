@@ -100,10 +100,33 @@ input, select, textarea { border-radius: .9rem; } input[type=checkbox] { border-
 /* On white, thin lines do the work that coloured backgrounds did */
 .dishes > li, .hello li button, .genie .said { border: 1px solid var(--edge); } .hello h1 { color: var(--ink); }
 .road { border-bottom-color: var(--lavender-line); } .slip { border: 1px solid var(--edge); border-top: 10px solid var(--lavender); background: var(--lavender-soft); }
+/* Made by hand: written headings, pencil lines and boxes that are never quite square.
+   The lettering uses the handwriting font already on each device, so nothing is downloaded. */
+:root { --hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", Noteworthy, "Comic Neue", cursive; --box: 14px 32px 12px 28px / 26px 12px 30px 14px; --box-2: 30px 12px 26px 14px / 12px 28px 14px 30px; --box-3: 12px 24px 30px 10px / 28px 14px 12px 24px; }
+h1, h2, h3, .brand, .price, .stamp, .total, .money, .hello li span, legend, .pitch text { font-family: var(--hand); letter-spacing: 0; }
+h1, .hello h1, .pitch h1 { font-weight: 700; line-height: 1.3; } h2 { line-height: 1.4; } .brand { font-weight: 700; line-height: 1.3; }
+.art, .scooter, .thali .drawn { filter: url("#pencil"); } .art, .thali, .scooter { overflow: visible; }
+:is(.art, .thali, .scooter) :is(circle, ellipse, rect, path):not([stroke], g[stroke] *) { stroke: var(--ink); stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+.art :is(circle, ellipse, rect, path):not([stroke], g[stroke] *) { stroke-width: .9px; } .art g:is([fill]) > :is(circle, ellipse, rect) { stroke-width: .5px; }
+.thali text { font-size: 15px; fill: var(--ink); }
+button { border: 1.5px solid var(--ink); border-radius: var(--box); } .primary, .secondary { border-color: var(--ink); } li:nth-child(even) button, .secondary, .row button:nth-child(even) { border-radius: var(--box-2); } li:nth-child(3n) button { border-radius: var(--box-3); }
+.primary:hover:enabled { background: var(--lavender-line); } .link, nav button, .receipts > li > button { border: 0; border-radius: 0; }
+input, select, textarea { border: 1.5px solid var(--ink); border-radius: var(--box); } label:nth-of-type(even) :is(input, select) { border-radius: var(--box-2); } input[type=checkbox] { border-radius: 4px 7px 5px 8px; }
+.stepper button { border-color: var(--ink); border-radius: 48% 52% 45% 55% / 55% 46% 54% 45%; }
+.top, nav { border-bottom: 1.5px solid var(--ink); } nav button[aria-current] { font-weight: 700; border: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 10' preserveAspectRatio='none'%3E%3Cpath d='M3 6c9-6 14 4 23 0s14-5 22-1 17 4 29-2' fill='none' stroke='%2341485E' stroke-width='2.500' stroke-linecap='round'/%3E%3C/svg%3E") center calc(100% - 6px) / 62% 8px no-repeat; }
+.hello ul { gap: 1.5rem 2rem; } .hello li button, .hello li:nth-child(n) button { border: 0; background: none; padding: 0; border-radius: 0; gap: 1rem; } .hello li button:hover:enabled { background: none; } .hello li button:hover span { text-decoration: underline; text-underline-offset: .25em; } .hello li span { font-weight: 400; line-height: 1.5; } .hello li:nth-child(odd) .art { rotate: -7deg; } .hello li:nth-child(even) .art { rotate: 5deg; } .hello li:nth-child(even) { translate: 0 .6rem; }
+.you .said { border: 1.5px solid var(--ink); border-radius: 20px 14px 4px 24px / 16px 22px 6px 18px; } .genie .said { border: 0; background: none; padding: 0; max-width: none; }
+.dishes > li, .dishes > li:first-child { border: 0; border-radius: 0; background: none; padding: 1.1rem 0; margin: 0; } .dishes > li + li { border-top: 1.5px dashed var(--lavender-line); }
+.name { align-items: baseline; } .name .vegmark { align-self: flex-start; margin-top: .3rem; } .name i { flex: 1; min-width: .75rem; border-bottom: 2px dotted var(--mute); } .price { font-size: 1.15rem; }
+.why { background: var(--mint-soft); border-radius: var(--box-3); padding: .7rem 1rem; } .place { margin-top: 3rem; } .place > header { border-bottom: 1.5px solid var(--ink); } .place > header h2 { font-size: 1.5rem; } .place > header .link { flex: none; } .place > header + p { margin-top: .4rem; }
+.line.news { border-radius: var(--box-2); } .problem { border: 1.5px solid var(--ink); border-radius: var(--box); } .lines i { border-bottom-color: var(--mute); }
+.slip { border: 0; border-top: 10px solid var(--lavender); rotate: -.6deg; } .stamp { border: 2.5px solid var(--ink); outline: 1.5px solid var(--ink); outline-offset: 2px; border-radius: 9px 14px 8px 12px; background: none; font-weight: 700; rotate: -3deg; }
+.road { border-bottom: 2px dashed var(--ink); } aside { border-left: 1.5px solid var(--ink); }
+.pitch::before { display: none; } .pitch { border-right: 1.5px solid var(--ink); } .pitch h1 { font-size: clamp(2.3rem, 4.6vw, 4rem); line-height: 1.25; margin: 1rem 0; } .thali { rotate: -4deg; }
 @media (min-width: 62.01rem) { .phone-only { display: none; } }
 @media (max-width: 62rem) {
   .app { display: block; padding-bottom: 3.6rem; }
-  .top { min-height: 3rem; } nav { position: fixed; inset: auto 0 0; justify-content: space-around; padding: 0 0 env(safe-area-inset-bottom); min-height: 3.6rem; } nav button { flex: 1; padding: .25rem; font-size: .9rem; line-height: 1.2; border-bottom: 0; } nav button[aria-current] { border-top-color: var(--lavender-line); } nav .to-cart { display: block; } nav b { display: block; }
+  .top { min-height: 3rem; } nav { position: fixed; inset: auto 0 0; justify-content: space-around; padding: 0 0 env(safe-area-inset-bottom); min-height: 3.6rem; } nav button { flex: 1; padding: .25rem; font-size: .9rem; line-height: 1.2; border-bottom: 0; } nav { border-top: 1.5px solid var(--ink); border-bottom: 0; } .pitch { border-right: 0; border-bottom: 1.5px solid var(--ink); } .name { flex-wrap: wrap; } .name strong { flex: 1; } .name i { display: none; } .hello li:nth-child(even) { translate: 0; } .hello ul { gap: 1rem; } nav .to-cart { display: block; } nav b { display: block; }
   aside { display: none; position: static; height: auto; border: 0; } .show-cart aside { display: block; max-width: 34rem; margin: 0 auto; } .show-cart main { display: none; }
   .chat { height: calc(100dvh - 6.6rem - env(safe-area-inset-bottom)); } .hello { padding-top: 1rem; }
   .welcome { display: block; } .pitch { padding: 2rem 1.25rem 0; } .thali { width: 19rem; margin: 1rem auto -8rem; } .hello { padding-top: .75rem; } .hello ul { grid-template-columns: 1fr; } .hello li button { padding: .4rem .9rem; } .hello li .art { width: 3.4rem; height: 3.4rem; } .dish .art { width: 3.75rem; height: 3.75rem; } .show-cart aside { background: none; } .welcome form { padding: 2rem 1.25rem; margin: 0 auto; }
