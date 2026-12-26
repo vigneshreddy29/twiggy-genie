@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS orders (
   cancelled_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS orders_by_user ON orders (user_id, placed_at DESC);
+CREATE TABLE IF NOT EXISTS chats (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  state jsonb NOT NULL
+);
 CREATE TABLE IF NOT EXISTS order_items (
   order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   dish_id text NOT NULL,

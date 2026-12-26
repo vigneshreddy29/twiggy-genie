@@ -3,9 +3,11 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@modelcontextprotocol/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as z from 'zod/v4';
+import { connectTools, newChat, runTurn, type AgentEvent, type ChatState } from './agent.ts';
 import { changeCart, clearCart, readCart } from './cart.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
+import type { Model } from './llm.ts';
 import { buildMcpServer } from './mcp.ts';
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from './orders.ts';
 import { getMenu, searchRestaurants } from './search.ts';
@@ -29,20 +31,21 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   throw new AppError('INVALID_INPUT', result.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
 }
 
-/** Small per-address limiter. Held in memory, which is enough for a single server. */
+/** Counts per user when logged in, so people sharing one office network do not block each other; otherwise per address. */
 function limiter(perMinute: number) {
   let hits = new Map<string, number>();
   setInterval(() => { hits = new Map(); }, 60_000).unref();
-  return (req: Request, _res: Response, next: NextFunction) => {
-    const count = (hits.get(req.ip ?? '') ?? 0) + 1;
-    hits.set(req.ip ?? '', count);
+  return (req: Request, res: Response, next: NextFunction) => {
+    const who: string = (res.locals.user as User | undefined)?.id ?? req.ip ?? '';
+    const count = (hits.get(who) ?? 0) + 1;
+    hits.set(who, count);
     next(count > perMinute ? new AppError('TOO_MANY_REQUESTS', 'Too many requests. Wait a minute and try again.') : undefined);
   };
 }
 
 const cookieToken = (req: Request) => /(?:^|;\s*)twiggy=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
 
-export function createApp(db: Db) {
+export function createApp(db: Db, model?: Model) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -124,6 +127,51 @@ export function createApp(db: Db) {
   });
   // The person clearing their own cart in the app is the only way to forget an allergy said in chat.
   api.delete('/cart', async (_req, res) => { await clearCart(db, me(res).id, true); res.json(await readCart(db, me(res))); });
+  // --- Genie ---
+  const readChat = async (userId: string) =>
+    (await db.query<{ state: ChatState }>('SELECT state FROM chats WHERE user_id=$1', [userId]))[0]?.state ?? newChat();
+  const talking = new Set<string>();
+
+  api.get('/chat', async (_req, res) => {
+    const { history, pending } = await readChat(me(res).id);
+    res.json({ history, waiting_for_yes: pending !== null });
+  });
+  api.delete('/chat', async (_req, res) => {
+    await db.query('DELETE FROM chats WHERE user_id=$1', [me(res).id]);
+    res.json({ ok: true });
+  });
+  api.post('/chat', limiter(20), async (req, res) => {
+    const user = me(res);
+    const { message } = parse(z.object({ message: z.string().trim().min(1).max(1000) }), req.body);
+    if (!model) throw new AppError('CHAT_UNAVAILABLE', 'Genie is not connected to an AI model yet. The menu and cart still work.');
+    if (talking.has(user.id)) throw new AppError('CHAT_BUSY', 'Genie is still answering your last message.');
+    talking.add(user.id);
+
+    // Genie is an ordinary MCP client with its own short-lived token. It gets no shortcut around the rules.
+    let token: string | undefined;
+    let tools: Awaited<ReturnType<typeof connectTools>> | undefined;
+    const send = (event: AgentEvent | { type: 'error'; message: string }) => { res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    try {
+      const state = await readChat(user.id);
+      token = await issueToken(db, user.id, 'mcp');
+      tools = await connectTools(`http://127.0.0.1:${req.socket.localPort}/mcp`, token);
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+      try {
+        await runTurn(state, message, tools, model, send);
+      } catch (error) {
+        console.error('chat failed:', error);
+        send({ type: 'error', message: 'Genie could not answer just now. Your cart is safe and nothing was ordered. Please try again.' });
+      }
+      await db.query('INSERT INTO chats (user_id, state) VALUES ($1,$2::jsonb) ON CONFLICT (user_id) DO UPDATE SET state=EXCLUDED.state',
+        [user.id, JSON.stringify(state)]);
+      res.end();
+    } finally {
+      talking.delete(user.id);
+      await tools?.close().catch(() => {});
+      if (token) await revokeToken(db, token);
+    }
+  });
+
   api.post('/orders/preview', async (_req, res) => { res.json(await previewOrder(db, me(res))); });
   api.post('/orders', async (req, res) => {
     const body = parse(z.object({ confirmation_id: z.string(), acknowledge_high_value: z.boolean().optional() }), req.body);
