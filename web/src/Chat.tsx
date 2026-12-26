@@ -9,8 +9,8 @@ const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', ge
 const ideas = (city: string): [say: string, picture: string][] => [
   ['Something spicy and veg under 300', 'Kadai Paneer'],
   city === 'Delhi' ? ['Order one chole bhature', 'Chole Bhature'] : ['Order one idli sambar', 'Idli'],
-  ['Chennai', 'Hyderabad'].includes(city) ? ['Moongphali bilkul nahi, biryani dikhao', 'Hyderabadi Chicken Biryani'] : ['Moongphali bilkul nahi, pani puri dikhao', 'Pani Puri'],
-  ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Kuch meetha dikhao', 'Gulab Jamun'] : ['Veg thali dikhao', 'Veg Thali'],
+  ['Chennai', 'Hyderabad'].includes(city) ? ['No peanuts, show me biryani', 'Hyderabadi Chicken Biryani'] : ['No peanuts, show me pani puri', 'Pani Puri'],
+  ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Show me something sweet', 'Gulab Jamun'] : ['Show me a veg thali', 'Veg Thali'],
 ];
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Midnight cravings' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
@@ -48,7 +48,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
 
   return <section className="chat" aria-label="Chat with Genie">
     <div className="lines-area" role="log" aria-live="polite" aria-busy={busy}>
-      {!lines.length && <div className="hello"><h1>{greeting()}{name && `, ${name}`}. What are you craving?</h1><p>Type it like you’d tell a friend, English ya Hinglish. Genie finds dishes that suit you and always asks before ordering.</p>
+      {!lines.length && <div className="hello"><h1>{greeting()}{name && `, ${name}`}. What are you craving?</h1><p>Type it like you’d tell a friend. Genie finds dishes that suit you and always asks before ordering. You can write in Hinglish too.</p>
         <ul>{ideas(city).map(([t, picture]) => <li key={t}><button type="button" onClick={() => void send(t)}><DishArt name={picture} size={76} /><span>{t}</span></button></li>)}</ul></div>}
       {lines.map((l, i) => <div key={i} className={`line ${l.who}`}>
         <span className="sr">{l.who === 'you' ? 'You said' : l.who === 'genie' ? 'Genie said' : 'Order update'}</span>
@@ -63,7 +63,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
     </div>
     <form onSubmit={(e) => { e.preventDefault(); void send(text); }}>
       <label className="sr" htmlFor="say">Message to Genie</label>
-      <textarea id="say" ref={box} rows={1} maxLength={1000} value={text} placeholder="Aaj kya khaoge?" onChange={(e) => setText(e.target.value)}
+      <textarea id="say" ref={box} rows={1} maxLength={1000} value={text} placeholder="What would you like to eat?" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }} />
       <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Answering' : 'Send'}</button>
     </form>
