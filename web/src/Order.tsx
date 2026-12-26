@@ -59,7 +59,7 @@ export function Checkout({ preview, status, active, refresh, onAgain, onPlaced, 
     </div>
     <div className="decision" aria-label="Decision">
       <p className="status" role="status"><span>Decision</span><b>{now ? STAMP[now] : status.error ? 'Could not check' : 'Checking'}</b></p>
-      <div className="applied"><span className="label">Your rules</span><ul>{merged([], active).map((r) => <li key={r.type + r.value}><Rule type={r.type} value={r.value} /></li>)}</ul></div>
+      <div className="applied">{merged([], active).length > 0 && <><span className="label">Your rules</span><ul>{merged([], active).map((r) => <li key={r.type + r.value}><Rule type={r.type} value={r.value} /></li>)}</ul></>}</div>
       {receipt ? <Checks receipt={receipt} open /> : <Problem error={status.error} retry={status.check} />}
       <Problem error={error} />
       {open && <div className="approve">{second && <p className="second" role="alert">This is a large order: <b>{rupees(preview.total)}</b>. Approve it once more to place it.</p>}
