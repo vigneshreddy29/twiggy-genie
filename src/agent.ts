@@ -23,41 +23,51 @@ export const newChat = (): ChatState => ({ history: [], pending: null, seen: [] 
 
 /** Decided by code so that the same words always mean the same thing. It only guides the AI: a preview and a yes are still needed. */
 export const wantsToOrder = (message: string): boolean =>
-  !/\b(?:don'?t|do not|not|mat)\s+order\b|\?\s*$/i.test(message)
-  && /^\s*(?:(?:please|hi|hey|genie|ok|can you|could you|i want to|i'd like to)[\s,]+)*(?:order|get me|bring me|send me|buy me|i'?ll have|i will have)\b|\b(?:mangwa|manga|order kar)\s*(?:do|dena|dijiye)\b/i.test(message);
+  !/\b(?:don'?t|do not|not|mat)\s+order\b|\border\s+(?:mat|nahin?|nhi|na|status|history|kahan?|kab|kidhar)\b|\bmat\s+(?:manga|mangwa|bhej)|\?\s*$/i.test(message)
+  && /^\s*(?:(?:please|hi|hey|genie|ok|can you|could you|i want to|i'd like to)[\s,]+)*(?:order|get me|bring me|send me|buy me|i'?ll have|i will have)\b|\b(?:mangwa|manga|bhej|order kar)\s*(?:do|dena|dijiye)\b|\b(?:mangwao|mangao|order karo)\b/i.test(message);
 
 const MAX_STEPS = 8;
 const MAX_TOOL_CALLS = 12;
 const HISTORY = 16;
 
 const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'confirm', 'confirmed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bilkul',
-  'yess', 'yea', 'kardo', 'kardijiye', 'proceed', 'done', 'perfect', 'absolutely', 'definitely']);
-const YES_PHRASES = /\b(sounds|looks|all) good\b|\bgo for it\b|\bkar do\b/gi;
-const POLITE = new Set(['please', 'pls', 'place', 'the', 'my', 'order', 'it', 'do', 'go', 'ahead', 'now', 'thanks', 'thank', 'you', 'hai', 'kar', 'karo', 'de', 'dijiye']);
+  'yess', 'yea', 'kardo', 'kardijiye', 'proceed', 'done', 'perfect', 'absolutely', 'definitely', 'pakka', 'sahi']);
+const YES_PHRASES = /\b(sounds|looks|all) good\b|\bgo for it\b|\b(?:kar|mangwa|manga|bhej) do\b/gi;
+const POLITE = new Set(['please', 'pls', 'place', 'the', 'my', 'order', 'it', 'do', 'go', 'ahead', 'now', 'thanks', 'thank', 'you', 'hai', 'kar', 'karo', 'de', 'dijiye', 'ha', 'bhai', 'yaar', 'chalo']);
 /** The whole message must mean yes. "yes but make it two" is a change, not permission to order. */
 export function isYes(message: string): boolean {
   if (message.includes('?')) return false;
-  const words = message.toLowerCase().replace(YES_PHRASES, 'yes').match(/[\p{L}\p{N}]+/gu) ?? [];
+  const text = message.toLowerCase().replace(YES_PHRASES, 'yes');
+  // "do" is also Hindi for two, so "haan do" could be a new quantity. Genie asks again instead of guessing.
+  if (/\b(?:haan|han|haa|ha|ji|hai)\s+do\b/.test(text)) return false;
+  const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.some((w) => YES.has(w)) && words.every((w) => YES.has(w) || POLITE.has(w));
 }
 
+/** English and romanised Hindi, with the common spellings. */
+const FOOD = '(?:peanuts?|groundnuts?|m(?:oo|u)ng(?:ph|f)ali|tree nuts?|nuts?|cashews?|kaju|badam|dairy|milk|lactose|doodh|dudh|gluten|wheat|gehun?|soya?|soyabean|eggs?|and[ae]|shellfish|prawns?|jhing[ae]|fish|machh?li|seafood)';
+/** Said with "no", these are often only a wish for today ("no paneer"). Said with "allergy", they are not. */
+const ALLERGIC_FOOD = `(?:${FOOD}|paneer|cheese|butter|ghee|cream|curd|dahi|yogh?urt|almonds?|walnuts?|pistachios?|pista|maida|atta|shrimps?|crabs?|lobsters?|sesame|til|mustard|sarson)`;
+const several = (food: string) => `${food}(?:(?:\\s*(?:,|&)\\s*|\\s+(?:(?:or|and|aur|ya)\\s+)?)(?:no\\s+)?${food})*`;
+const NOT = '(?:nahin?|nhi|nai|mat|na)';
+const AVOIDS = [
+  `\\b(?:can'?t|cannot|can not|don'?t|do not|never) (?:eat|have|take)\\s+(?:any\\s+)?${several(FOOD)}`,
+  `\\b(?:no|without|avoid|bina)\\s+(?:any\\s+)?${several(FOOD)}`,
+  `\\b(?<!\\bnot\\s)(?:allergic|allergy) to\\s+(?:any\\s+)?${several(ALLERGIC_FOOD)}`,
+  `\\b${several(FOOD)}\\s+ke\\s+(?:bina|bagair)`,
+  `\\b${several(FOOD)}\\s+(?:(?:bilkul|kabhi|bhi)\\s+)*${NOT}\\b(?!\\s+(?:hata|nikal))`, // "mat hatao" means keep it
+  `\\b${several(FOOD)}[\\s-]*free`,
+  `\\b${several(ALLERGIC_FOOD)}[\\s-]*(?:(?:se|ki|ka|ke)\\s+)?(?:allergy|allergic|intoleran(?:t|ce))\\b(?!\\s+${NOT}\\b)`,
+].map((p) => new RegExp(`${p}\\b`, 'gi'));
+const ONE_FOOD = new RegExp(`\\b${ALLERGIC_FOOD}\\b`, 'gi');
+
 /** Code also listens for allergies, in case the model forgets to pass one on. */
-export function allergensIn(message: string): string[] {
-  const food = '(peanuts?|groundnuts?|moongphali|tree nuts?|nuts?|cashews?|dairy|milk|lactose|gluten|wheat|soya?|eggs?|shellfish|prawns?|fish|seafood)';
-  const patterns = [
-    new RegExp(`\\b(?:can'?t|cannot|can not|don'?t|do not|never) (?:eat|have|take)\\s+(?:any\\s+)?${food}((?:\\s*(?:,|or|and|&)\\s*${food})*)`, 'gi'),
-    new RegExp(`\\b(?:no|without|avoid|allergic to|allergy to|bina)\\s+(?:any\\s+)?${food}((?:\\s*(?:,|or|and|&)\\s*(?:no\\s+)?${food})*)`, 'gi'),
-    new RegExp(`\\b${food}()\\s+(?:bilkul\\s+)?(?:nahi|nahin|mat|na)\\b`, 'gi'),
-    new RegExp(`\\b${food}()[\\s-]*(?:se\\s+)?(?:free|allergy|allergic|intoleran(?:t|ce))\\b`, 'gi'),
-  ];
-  const found = patterns.flatMap((p) => [...message.matchAll(p)].flatMap((m) =>
-    [m[1]!, ...(m[2] ?? '').split(/,|&|\bor\b|\band\b|\bno\b/i)]));
-  return normaliseAllergens(found);
-}
+export const allergensIn = (message: string): string[] =>
+  normaliseAllergens(AVOIDS.flatMap((p) => [...message.matchAll(p)].flatMap((m) => m[0].match(ONE_FOOD) ?? [])));
 
 /** Also listens for a stricter diet said about the person or the whole order, not for "a vegetarian dinner" as a search. */
 export function dietIn(message: string): Diet | undefined {
-  const found = /\b(?:i am|i'm|im|we are|we're|pure|strictly|only|main|hum)\s+(?:a\s+)?(veg(?:etarian)?|jain)\b|\b(veg(?:etarian)?|jain) only\b/i.exec(message);
+  const found = /\b(?:i am|i'm|im|we are|we're|pure|strictly|only|main|mai|hum|sirf|shudd?h)\s+(?:a\s+)?(veg(?:etarian)?|shakahari|jain)\b(?!\s+(?:nahin?|nhi)\b)|(?<!\bnon[\s-]?)\b(veg(?:etarian)?|jain) only\b/i.exec(message);
   if (!found) return undefined;
   return (found[1] ?? found[2])!.toLowerCase() === 'jain' ? 'jain' : 'veg';
 }

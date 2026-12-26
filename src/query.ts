@@ -11,7 +11,8 @@ const known = new Set([...foodWords, ...catalogue.restaurants.flatMap((r) => wor
 /** Words that say nothing about which food is wanted. */
 const FILLER = new Set(words(`a an the some something any my me i we us want need get give order bring find show food foods dish dishes
   meal meals lunch dinner breakfast snack item items option options good best nice tasty please for with and or in of on to from
-  restaurant restaurants place near nearby khana kuch chahiye mujhe`));
+  restaurant restaurants place near nearby khana kuch chahiye mujhe
+  ke ka ki ko se mein aur hai wala wali wale koi accha acha dikhao batao karo`));
 
 /** Words that say what matters most. They change the order of results, not which dishes are allowed. */
 const PREFER: Record<string, Preference> = {
@@ -22,7 +23,7 @@ const PREFER: Record<string, Preference> = {
 /** Several names for one thing. Any of the listed words may match. */
 const SAME: Record<string, string[]> = {
   sweet: ['dessert'], mithai: ['dessert'], anda: ['egg'], murgh: ['chicken'], murg: ['chicken'],
-  gosht: ['mutton'], shrimp: ['prawn'], jhinga: ['prawn'], machli: ['fish'], chawal: ['rice'], meetha: ['dessert'],
+  gosht: ['mutton'], shrimp: ['prawn'], jhinga: ['prawn'], machli: ['fish'], machhli: ['fish'], ande: ['egg'], chawal: ['rice'], meetha: ['dessert'],
 };
 
 /** Number of single-letter slips between two words, counting swapped neighbours as one. */
@@ -54,12 +55,22 @@ export interface Understood {
   terms: { said: string; any: string[] }[];
   corrected: Record<string, string>;
   unknown: string[];
-  veg: boolean; jain: boolean; spicy: boolean; mild: boolean; prefer?: Preference;
+  veg: boolean; jain: boolean; spicy: boolean; mild: boolean; prefer?: Preference; maxPrice?: number;
 }
+
+/** "under 200", "200 ke andar", "200 se kam". Minutes are not money. */
+const PRICE = [
+  /\b(?:under|below|within|less than|up ?to|max)\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b(?!\s*(?:min|mins|minutes?|km)\b)(?:\s*(?:rs|rupees?)\b)?/i,
+  /(?:\brs\.?\s*|₹\s*)?\b(\d{2,5})\s*(?:rs|rupees?|rupaye|rupay)?\s*(?:(?:ke|se)\s+)?(?:andar|kam|neeche|niche|tak)\b/i,
+];
+/** "less spicy" and "teekha nahi" ask for the opposite of spicy, so they are read before single words are. */
+const LESS_SPICY = /\b(?:less|not(?:\s+(?:too|very|so))?|no|kam|bina)\s+(?:spicy|spice|hot|teekha|mirchi?)\b|\b(?:teekha|spicy|mirchi?)\s+(?:kam|nahin?|nhi|mat)\b/gi;
 
 /** Turns free text into something exact. No AI here, so outside assistants benefit too. */
 export function understand(text: string): Understood {
   const result: Understood = { terms: [], corrected: {}, unknown: [], veg: false, jain: false, spicy: false, mild: false };
+  for (const pattern of PRICE) text = text.replace(pattern, (_, rupees) => { result.maxPrice = Number(rupees); return ' '; });
+  text = text.replace(LESS_SPICY, ' mild ');
   for (const word of words(text)) {
     if (word === 'vegetarian' || word === 'veg' || word === 'veggie') result.veg = true;
     else if (word === 'jain') result.jain = true;

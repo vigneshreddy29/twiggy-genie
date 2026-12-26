@@ -25,14 +25,15 @@ const UNLABELLED = new Set(['sesame', 'mustard', 'celery', 'lupin', 'sulphite', 
 export const isAllergy = (word: string) => VERIFIABLE.has(word) || UNLABELLED.has(word);
 
 const ALIASES: Record<string, string[]> = {
-  groundnut: ['peanut'], moongphali: ['peanut'], mungfali: ['peanut'],
+  groundnut: ['peanut'], moongphali: ['peanut'], mungfali: ['peanut'], moongfali: ['peanut'], mungphali: ['peanut'],
   nut: ['peanut', 'tree_nut'], treenut: ['tree_nut'], cashew: ['tree_nut'], kaju: ['tree_nut'], almond: ['tree_nut'],
   badam: ['tree_nut'], walnut: ['tree_nut'], pistachio: ['tree_nut'], pista: ['tree_nut'],
   milk: ['dairy'], lactose: ['dairy'], doodh: ['dairy'], paneer: ['dairy'], cheese: ['dairy'], butter: ['dairy'], ghee: ['dairy'],
-  wheat: ['gluten'], maida: ['gluten'], atta: ['gluten'],
-  soya: ['soy'], soybean: ['soy'], anda: ['egg'],
-  prawn: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'], lobster: ['shellfish'], crustacean: ['shellfish'],
-  seafood: ['fish', 'shellfish'], machli: ['fish'],
+  dudh: ['dairy'], cream: ['dairy'], curd: ['dairy'], dahi: ['dairy'], yogurt: ['dairy'], yoghurt: ['dairy'],
+  wheat: ['gluten'], maida: ['gluten'], atta: ['gluten'], gehu: ['gluten'], gehun: ['gluten'],
+  soya: ['soy'], soybean: ['soy'], soyabean: ['soy'], anda: ['egg'], ande: ['egg'],
+  prawn: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'], lobster: ['shellfish'], crustacean: ['shellfish'], jhinga: ['shellfish'], jhinge: ['shellfish'],
+  seafood: ['fish', 'shellfish'], machli: ['fish'], machhli: ['fish'],
   til: ['sesame'], sarson: ['mustard'], sulfite: ['sulphite'], mollusk: ['mollusc'],
 };
 const NOTHING = new Set(['', 'none', 'no', 'nil', 'na', 'n_a', 'nothing']);

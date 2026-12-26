@@ -136,6 +136,7 @@ function reasonCodes(query: Understood, found: ReturnType<typeof scan>, closest:
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
 export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const query = understand(f.query ?? '');
+  if (query.maxPrice !== undefined) f = { ...f, max_price: f.max_price ?? query.maxPrice };
   if ((f.min_spice ?? (query.spicy ? 3 : 0)) > (f.max_spice ?? (query.mild ? 1 : 5)))
     throw new AppError('CONTRADICTORY_FILTERS', 'The lowest spice level asked for is above the highest.', 'Ask the user whether they want spicy or mild.');
   const eater = eaterOf(user, f.avoid_allergens, diet);
