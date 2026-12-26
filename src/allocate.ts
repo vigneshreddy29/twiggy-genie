@@ -3,11 +3,14 @@ import { checkDish, stricter, type Eater } from './safety.ts';
 import { travelMinutes } from './search.ts';
 
 /**
- * Chooses one restaurant and one dish per person. Rules are never traded: a dish that does not suit a person is not in their list at all.
+ * Chooses one restaurant and one dish per person. A restaurant the host chose and dishes people chose themselves are kept exactly.
+ * Rules are never traded: a dish that does not suit a person is not in their list at all.
  * Among what is left: the best total fit within the budget, then the lower price, then the faster, then the lower ids.
  */
-export interface Diner { id: string; name: string; eater: Eater; prefers: 'spicy' | 'mild' | null; quantity: number }
-export interface GroupRules { budget: number; max_eta_minutes: number | null; shared_dish: boolean }
+export interface Diner { id: string; name: string; eater: Eater; prefers: 'spicy' | 'mild' | null; quantity: number; picks?: Pick[] }
+/** A dish someone chose for themselves. */
+export interface Pick { dish_id: string; quantity: number }
+export interface GroupRules { budget: number; max_eta_minutes: number | null; shared_dish: boolean; restaurant_id?: string | null }
 export interface Assignment { member_id: string | null; dish_id: string; quantity: number }
 export interface Allocation { restaurant_id: string; assignments: Assignment[]; total: number; eta_minutes: number; fit: number }
 export interface Obstacle { code: 'NO_DISH_FOR_MEMBER' | 'NO_COMMON_RESTAURANT' | 'GROUP_ETA_LIMIT' | 'GROUP_BUDGET_EXCEEDED'; who: string | null; detail: string }
@@ -35,7 +38,10 @@ function seatsAt(r: Restaurant, travel: number, people: Diner[], rules: GroupRul
     .map(({ d, eta }) => ({ dish_id: d.id, cost: d.price * quantity, eta, fit: fitOf(d, prefers) * quantity }))
     .sort((a, b) => a.cost - b.cost || a.eta - b.eta || (a.dish_id < b.dish_id ? -1 : 1));
   return [
-    ...people.map((p) => ({ member_id: p.id, quantity: p.quantity, options: optionsFor(p.eater, p.prefers, p.quantity) })),
+    // A chosen dish is a seat with one option, or none if it no longer fits, so it is never swapped for another.
+    ...people.flatMap((p): Seat[] => (p.picks?.length
+      ? p.picks.map(({ dish_id, quantity }) => ({ member_id: p.id, quantity, options: optionsFor(p.eater, p.prefers, quantity).filter((o) => o.dish_id === dish_id) }))
+      : [{ member_id: p.id, quantity: p.quantity, options: optionsFor(p.eater, p.prefers, p.quantity) }])),
     ...(rules.shared_dish ? [{ member_id: null, quantity: 1, options: optionsFor(everyone, null, 1) }] : []),
   ];
 }
@@ -65,7 +71,7 @@ function solve(place: { city: string; lat: number; lng: number }, people: Diner[
   let best: Allocation | undefined;
   let cheapest: number | undefined;
   for (const r of catalogue.restaurants) {
-    if (r.city !== place.city || !r.is_open) continue;
+    if (r.city !== place.city || !r.is_open || (rules.restaurant_id && r.id !== rules.restaurant_id)) continue;
     const seats = seatsAt(r, travelMinutes(r, place), people, rules);
     if (seats.some((s) => !s.options.length)) continue;
     const least = cheapestTotal(seats);
@@ -86,11 +92,13 @@ export function allocate(place: { city: string; lat: number; lng: number }, peop
   const found = solve(place, people, rules);
   if (found.best) return { ok: true, allocation: found.best };
 
-  const anything: GroupRules = { budget: Number.MAX_SAFE_INTEGER, max_eta_minutes: null, shared_dish: false };
+  const anything: GroupRules = { budget: Number.MAX_SAFE_INTEGER, max_eta_minutes: null, shared_dish: false, restaurant_id: rules.restaurant_id };
+  const where = rules.restaurant_id ? catalogue.restaurant.get(rules.restaurant_id)!.name : `open restaurant in ${place.city}`;
   const stuck = people.filter((p) => !solve(place, [p], anything).best);
-  if (stuck.length) return { ok: false, revisions: [], obstacles: stuck.map((p) => ({ code: 'NO_DISH_FOR_MEMBER', who: p.name, detail: `No open restaurant in ${place.city} has a dish that is confirmed to fit ${p.name}'s diet and allergies.` })) };
+  if (stuck.length) return { ok: false, revisions: [], obstacles: stuck.map((p) => ({ code: 'NO_DISH_FOR_MEMBER', who: p.name, detail: p.picks?.length ? `A dish ${p.name} chose can no longer be ordered for them. They can choose again.`
+    : rules.restaurant_id ? `${where} has no dish that is confirmed to fit ${p.name}'s diet and allergies.` : `No ${where} has a dish that is confirmed to fit ${p.name}'s diet and allergies.` })) };
   if (!solve(place, people, { ...anything, shared_dish: rules.shared_dish }).best)
-    return { ok: false, revisions: [], obstacles: [{ code: 'NO_COMMON_RESTAURANT', who: null, detail: `No single open restaurant in ${place.city} has something for everyone${rules.shared_dish ? ', including one dish that suits all of you' : ''}.` }] };
+    return { ok: false, revisions: [], obstacles: [{ code: 'NO_COMMON_RESTAURANT', who: null, detail: rules.restaurant_id ? `${where} has no single dish that suits all of you to share.` : `No single ${where} has something for everyone${rules.shared_dish ? ', including one dish that suits all of you' : ''}.` }] };
 
   const obstacles: Obstacle[] = [];
   const revisions: Revision[] = [];
@@ -100,7 +108,7 @@ export function allocate(place: { city: string; lat: number; lng: number }, peop
   };
   /** The shortest time that works for a budget: each possible delivery time is tried in order. */
   const shortest = (budget: number) => {
-    const times = new Set(catalogue.restaurants.filter((r) => r.city === place.city && r.is_open)
+    const times = new Set(catalogue.restaurants.filter((r) => r.city === place.city && r.is_open && (!rules.restaurant_id || r.id === rules.restaurant_id))
       .flatMap((r) => { const t = travelMinutes(r, place); return (catalogue.menu.get(r.id) ?? []).map((d) => d.prep_minutes + t); }));
     return [...times].filter((t) => t > rules.max_eta_minutes!).sort((a, b) => a - b).find((t) => solve(place, people, { ...rules, budget, max_eta_minutes: t }).best);
   };

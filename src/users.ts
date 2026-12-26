@@ -14,7 +14,10 @@ export interface ProfileInput {
   diet: string; allergens?: string[]; city: string; budget?: number; address?: string; name?: string;
   lat?: number; lng?: number;
 }
-/** session = a person in the browser. genie = our own chat, for one message. mcp and eval = outside assistants. */
+/**
+ * Who is behind a request. session = a person in the browser. mcp and eval = outside assistants.
+ * genie = our own chat, for one message; it is made only from a session, so its yes always traces back to a login.
+ */
 export type TokenKind = 'session' | 'mcp' | 'eval' | 'genie';
 
 const COLUMNS = 'id, email, name, diet, allergens, budget, address, city, lat, lng, version';

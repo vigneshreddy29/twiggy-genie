@@ -23,6 +23,7 @@ const scale = Number(process.env.SIM_SCALE ?? 1);
 const STAGES = [
   ['PLACED', 0], ['ACCEPTED', 20], ['PREPARING', 60], ['OUT_FOR_DELIVERY', 120], ['DELIVERED', 180],
 ] as const;
+export const DELIVERED_AFTER_MS = STAGES.at(-1)![1] * scale * 1000;
 export type Status = (typeof STAGES)[number][0] | 'CANCELLED';
 
 /** Status depends only on time, so orders keep moving through restarts and need no background job. */
@@ -191,6 +192,28 @@ async function cancel(db: Db, who: User, orderId: string) {
   return trackOrder(db, who, orderId);
 }
 export const getReceipt = (db: Db, who: User, id: string) => readReceipt(db, who, id, fingerprint);
+
+/**
+ * News about the latest order, for one open connection. `after` is the id of the last news the page received; whatever it missed comes
+ * first, in order. The steps follow the clock, so it sleeps until the next one is due. It also looks every `everyMs`, to see a
+ * cancellation made anywhere. The status always comes from the server, never from the page's guess.
+ */
+export async function* orderNews(db: Db, user: User, after: string | undefined, everyMs: number, goOn: () => Promise<boolean>) {
+  let last = after;
+  for (;;) {
+    const order = await trackOrder(db, user);
+    const ids = order.history.map((h) => `${order.order_id}:${h.status}`);
+    const from = last === undefined || !last.startsWith(`${order.order_id}:`) ? ids.length - 1 : ids.indexOf(last) + 1;
+    for (let i = from; i < ids.length; i++)
+      yield { id: ids[i]!, order: { ...order, status: order.history[i]!.status, history: order.history.slice(0, i + 1) } };
+    last = ids.at(-1);
+    if (order.status === 'DELIVERED' || order.status === 'CANCELLED') return;
+    const placed = Date.parse(order.history[0]!.at);
+    const next = STAGES.map(([, seconds]) => placed + seconds * scale * 1000 - Date.now()).find((ms) => ms > 0) ?? everyMs;
+    await new Promise((done) => setTimeout(done, Math.min(next + 20, everyMs)));
+    if (!await goOn()) return;
+  }
+}
 
 /** After a lost reply: did this confirmation become an order? */
 export async function orderFrom(db: Db, user: User, confirmationId: string) {

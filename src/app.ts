@@ -11,7 +11,7 @@ import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import type { Model } from './llm.ts';
 import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
-import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
+import { cancelOrder, orderFrom, orderNews, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
 import { listReceipts } from './receipts.ts';
 import { evidence, runScenario } from './lab.ts';
 import { MAX_QUANTITY_EACH } from './allocate.ts';
@@ -19,8 +19,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { catalogue, cities } from './catalogue.ts';
 import { LABELLED } from './safety.ts';
-import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
+import { changeGroup, changeOwnEntry, choose, createGroup, placesToChoose, readChoices, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
 import { getMenu, readAs } from './search.ts';
+import { changeUsual, readUsual } from './usual.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
@@ -38,6 +39,7 @@ const loginShape = z.object({ email: z.email().max(200), password: z.string().mi
 const taste = z.enum(['spicy', 'mild']).nullable().optional();
 const portions = z.number().int().min(1).max(MAX_QUANTITY_EACH).optional();
 const groupShape = z.object({ budget: z.number().int().positive().max(20_000), max_eta_minutes: z.number().int().positive().max(300).nullable().optional(), shared_dish: z.boolean().optional() });
+const picksShape = z.object({ picks: z.array(z.object({ dish_id: z.string().max(20), quantity: z.number().int().min(1).max(MAX_QUANTITY_EACH) })).max(5) });
 const memberShape = z.object({ name: z.string().trim().min(1).max(40), diet: z.string().max(20), allergens: z.array(z.string().max(40)).max(20).optional(), prefers: taste, quantity: portions });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -59,6 +61,8 @@ function limiter(perMinute: number) {
   };
 }
 
+/** How often an open page's connection looks for order news. */
+const NEWS_EVERY_MS = 5000;
 const cookieToken = (req: Request) => /(?:^|;\s*)twiggy=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
 
 export function createApp(db: Db, model?: Model) {
@@ -74,7 +78,12 @@ export function createApp(db: Db, model?: Model) {
   });
 
   // Does not touch the database, so uptime checks do not use up its free monthly hours.
+  // The host asks /healthz all day, so it must not keep the database awake. /readyz is for a person or a release check.
   app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
+  app.get('/readyz', limiter(30), async (_req, res) => {
+    const ready = await db.query('SELECT 1').then(() => true, () => false);
+    res.status(ready ? 200 : 503).json({ ready });
+  });
 
   // --- MCP ---
   const mcp = toNodeHandler(createMcpHandler(({ authInfo }) => buildMcpServer(db, authInfo!.extra!.user as User, authInfo!.extra!.kind as TokenKind)));
@@ -131,6 +140,10 @@ export function createApp(db: Db, model?: Model) {
   app.put('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), parse(memberShape, req.body))); });
   app.delete('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), null)); });
 
+  const friend = (req: Request) => ({ code: String(req.params.code), key: memberKey(req) });
+  app.get('/api/join/:code/me/menu', limiter(200), async (req, res) => { res.json(await readChoices(db, friend(req))); });
+  app.put('/api/join/:code/me/picks', limiter(200), async (req, res) => { res.json(await choose(db, friend(req), parse(picksShape, req.body).picks)); });
+
   // --- For judges: fixed scenarios on made-up users, and the saved reports. ---
   app.get('/api/evidence', limiter(60), (_req, res) => { res.json(evidence()); });
   app.post('/api/lab/:scenario', limiter(30), async (req, res) => { res.json(await runScenario(db, String(req.params.scenario))); });
@@ -142,6 +155,7 @@ export function createApp(db: Db, model?: Model) {
     if (!found) throw new AppError('LOGIN_REQUIRED', 'Please log in.');
     res.locals.user = found.user;
     res.locals.kind = found.kind;
+    res.locals.token = token;
     next();
   });
   const me = (res: Response) => res.locals.user as User;
@@ -151,6 +165,9 @@ export function createApp(db: Db, model?: Model) {
   const personOnly = (_req: Request, res: Response, next: NextFunction) =>
     next(kind(res) === 'session' ? undefined : new AppError('PERSON_ONLY', 'Only the account owner can do this, on their own screen.'));
 
+  // Past orders are the person's own business, so outside assistants cannot read or change this.
+  api.get('/usual', personOnly, async (_req, res) => { res.json(await readUsual(db, me(res))); });
+  api.put('/usual', personOnly, async (req, res) => { res.json(await changeUsual(db, me(res), parse(z.object({ enabled: z.boolean().optional(), clear: z.boolean().optional() }), req.body))); });
   api.get('/me', (_req, res) => { res.json({ user: me(res) }); });
   api.put('/me', personOnly, async (req, res) => { res.json({ user: await updateProfile(db, me(res).id, parse(profileShape.partial(), req.body)) }); });
   api.post('/mcp-token', personOnly, limiter(10), async (_req, res) => { res.json({ token: await issueToken(db, me(res).id, 'mcp') }); });
@@ -178,15 +195,19 @@ export function createApp(db: Db, model?: Model) {
     res.json(await readCart(db, me(res)));
   });
   // --- Genie ---
+  // A yes typed here places an order as the person's own words, so only their own login may use this chat. An assistant's
+  // token cannot speak, read, or leave a preview waiting for the person to approve. Assistants use /mcp, which records what they are.
+  api.use('/chat', personOnly);
   const readChat = async (userId: string) =>
     (await db.query<{ state: ChatState }>('SELECT state FROM chats WHERE user_id=$1', [userId]))[0]?.state ?? newChat();
-  const talking = new Set<string>();
+  const talking = new Map<string, string>(); // user id to the message being answered
 
   api.get('/chat', async (_req, res) => {
-    const { history, pending } = await readChat(me(res).id);
+    const answering = talking.get(me(res).id) ?? null; // Read first: an answer that ends during this request is then already saved.
+    const { history, pending, turns = 0 } = await readChat(me(res).id);
     // Offer a yes only while that preview can still be ordered. If it changed or ran out, asking would mislead.
     const [shown] = pending ? await db.query<{ receipt_id: string }>('SELECT receipt_id FROM previews WHERE id=$1 AND user_id=$2', [pending.confirmation_id, me(res).id]) : [];
-    res.json({ history, waiting_for_yes: Boolean(shown && (await getReceipt(db, me(res), shown.receipt_id)).now === 'awaiting_confirmation') });
+    res.json({ history, waiting_for_yes: Boolean(shown && (await getReceipt(db, me(res), shown.receipt_id)).now === 'awaiting_confirmation'), answering, turns });
   });
   api.delete('/chat', async (_req, res) => {
     await db.query('DELETE FROM chats WHERE user_id=$1', [me(res).id]);
@@ -197,7 +218,7 @@ export function createApp(db: Db, model?: Model) {
     const { message } = parse(z.object({ message: z.string().trim().min(1).max(1000) }), req.body);
     if (!model) throw new AppError('CHAT_UNAVAILABLE', 'Genie is not connected to an AI model yet. The menu and cart still work.');
     if (talking.has(user.id)) throw new AppError('CHAT_BUSY', 'Genie is still answering your last message.');
-    talking.add(user.id);
+    talking.set(user.id, message);
 
     // Genie is an ordinary MCP client with its own short-lived token. It gets no shortcut around the rules.
     let token: string | undefined;
@@ -216,10 +237,11 @@ export function createApp(db: Db, model?: Model) {
       const confirming = state.pending?.confirmation_id;
       token = await issueToken(db, user.id, 'genie');
       tools = await connectTools(`http://127.0.0.1:${req.socket.localPort}/mcp`, token);
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', 'x-turn': String((state.turns ?? 0) + 1) });
       try {
         state.seen = state.seen.filter((d) => catalogue.restaurant.get(catalogue.dish.get(d.dish_id)?.restaurant_id ?? '')?.city === user.city);
-        await runTurn(state, message, tools, model, send, user.city);
+        await runTurn(state, message, tools, model, send, user.city, (await readUsual(db, user)).suggestions);
+        state.turns = (state.turns ?? 0) + 1;
       } catch (error) {
         log.error = error instanceof Error ? error.message : 'unknown';
         // The order may have been saved even though the answer was lost, so look before saying anything about it.
@@ -245,10 +267,14 @@ export function createApp(db: Db, model?: Model) {
   api.get('/groups', personOnly, async (_req, res) => { res.json({ group: await latestGroup(db, me(res)) }); });
   api.get('/groups/:id', personOnly, async (req, res) => { res.json(await readGroup(db, me(res), String(req.params.id))); });
   api.patch('/groups/:id', personOnly, async (req, res) => {
-    const change = parse(groupShape.partial().extend({ close: z.boolean().optional(), host: z.object({ prefers: taste, quantity: portions }).optional() }), req.body);
+    const change = parse(groupShape.partial().extend({ restaurant_id: z.string().max(20).nullable().optional(), invite_open: z.boolean().optional(), close: z.boolean().optional(), host: z.object({ prefers: taste, quantity: portions }).optional() }), req.body);
     res.json(await changeGroup(db, me(res), String(req.params.id), change));
   });
   api.delete('/groups/:id/members/:member', personOnly, async (req, res) => { res.json(await removeMember(db, me(res), String(req.params.id), String(req.params.member))); });
+  const hosting = (req: Request, res: Response) => ({ host: me(res), id: String(req.params.id) });
+  api.get('/groups/:id/restaurants', personOnly, async (req, res) => { res.json(await placesToChoose(db, me(res), String(req.params.id))); });
+  api.get('/groups/:id/menu', personOnly, async (req, res) => { res.json(await readChoices(db, hosting(req, res))); });
+  api.put('/groups/:id/picks', personOnly, async (req, res) => { res.json(await choose(db, hosting(req, res), parse(picksShape, req.body).picks)); });
   api.post('/groups/:id/propose', personOnly, limiter(30), async (req, res) => {
     const { start_new_cart } = parse(z.object({ start_new_cart: z.boolean().optional() }), req.body ?? {});
     res.json(await propose(db, me(res), String(req.params.id), start_new_cart));
@@ -260,6 +286,22 @@ export function createApp(db: Db, model?: Model) {
   api.post('/orders', async (req, res) => {
     const body = parse(z.object({ confirmation_id: z.string(), acknowledge_high_value: z.boolean().optional() }), req.body);
     res.json(await placeOrder(db, me(res), body.confirmation_id, body.acknowledge_high_value, kind(res)));
+  });
+  // Pushes each change of the latest order to its owner's page. The browser reconnects by itself and says what it saw last.
+  api.get('/orders/events', personOnly, limiter(60), async (req, res) => {
+    const user = me(res);
+    await trackOrder(db, user); // Says clearly if there is nothing to follow, before the stream starts.
+    let open = true;
+    res.on('close', () => { open = false; });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+    res.write('retry: 2000\n\n');
+    let turns = 0;
+    // A quiet line keeps proxies from closing the connection. Logging out ends it.
+    const goOn = async () => { if (open && ++turns % 3 === 0) res.write(': still here\n\n'); return open && Boolean(await verifyToken(db, res.locals.token)); };
+    try {
+      for await (const { id, order } of orderNews(db, user, req.get('last-event-id'), NEWS_EVERY_MS, goOn)) { if (!open) break; res.write(`id: ${id}\ndata: ${JSON.stringify(order)}\n\n`); }
+    } catch (error) { console.error('order news stopped:', error instanceof Error ? error.message : 'unknown'); }
+    res.end();
   });
   api.get('/orders/latest', async (_req, res) => { res.json(await trackOrder(db, me(res))); });
   api.get('/orders/:id', async (req, res) => { res.json(await trackOrder(db, me(res), req.params.id)); });

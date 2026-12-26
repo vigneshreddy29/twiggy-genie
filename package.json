@@ -11,6 +11,7 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "build": "tsc -p web && vite build web --outDir ../dist --emptyOutDir",
     "test": "node --test \"test/*.test.ts\"",
+    "test:e2e": "npm run build && node e2e/run.ts",
     "eval": "node --env-file-if-exists=.env evals/run.ts",
     "eval:journeys": "node --env-file-if-exists=.env evals/journeys.ts",
     "check:mcp": "node scripts/inspector.ts",

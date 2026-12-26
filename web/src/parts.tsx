@@ -1,9 +1,28 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, DIETS, api, nice, rupees } from './api.ts';
 import type { Place } from './location.ts';
 import { PHOTOS } from './photos.ts';
 
 export const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: 'This page had a problem. Reload it and try again.' }));
+
+const FORGOTTEN_MS = 10 * 60_000;
+/**
+ * Asks again every so often, but only while someone is there: not in a hidden tab, and not after ten minutes without a touch.
+ * An open page nobody looks at would otherwise keep the database awake for days. It catches up when the person returns.
+ */
+export function usePoll(work: () => void, everyMs: number, on = true) {
+  const latest = useRef(work); latest.current = work;
+  useEffect(() => {
+    if (!on) return;
+    let seen = Date.now(); let missed = false;
+    const tick = () => { if (document.visibilityState === 'visible' && Date.now() - seen < FORGOTTEN_MS) latest.current(); else missed = true; };
+    const here = () => { if (document.visibilityState !== 'visible') return; seen = Date.now(); if (missed) { missed = false; latest.current(); } };
+    const timer = setInterval(tick, everyMs);
+    const signs = ['visibilitychange', 'pointerdown', 'keydown'];
+    for (const s of signs) document.addEventListener(s, here);
+    return () => { clearInterval(timer); for (const s of signs) document.removeEventListener(s, here); };
+  }, [everyMs, on]);
+}
 
 export function Problem({ error, retry }: { error: ApiError | null; retry?: () => void }) {
   if (!error) return null;

@@ -2,7 +2,7 @@ import { catalogue, cleanDescription, type Dish, type Restaurant } from './catal
 import { AppError } from './errors.ts';
 import { checkDish, normaliseAllergens, stricter, type BlockCode, type Diet, type Eater } from './safety.ts';
 import { matches as fits, understand, words, type Understood } from './query.ts';
-import { rank, WEIGHTS, type Preference } from './ranking.ts';
+import { rank, WEIGHTS, type Preference, type Taste } from './ranking.ts';
 import type { User } from './users.ts';
 
 export interface Filters {
@@ -158,7 +158,7 @@ export function readAs(f: Filters) {
 }
 
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
-export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
+export function searchRestaurants(user: User, f: Filters, diet?: Diet | null, remembered?: { taste: Taste | null; prefer: Preference | null }) {
   const query = understand(f.query ?? '');
   if (query.maxPrice !== undefined) f = { ...f, max_price: f.max_price ?? query.maxPrice };
   if ((f.min_spice ?? (query.spicy ? 3 : 0)) > (f.max_spice ?? (query.mild ? 1 : 5)))
@@ -168,8 +168,10 @@ export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const { matches, closed, blocked } = result;
 
   // Everything above decided what is allowed. From here on only the order can change.
-  const preference = f.prefer ?? query.prefer ?? 'balanced';
-  const { ranked, why } = rank(matches, preference);
+  // What this request says comes first; a remembered preference fills in only what it leaves open.
+  const preference = f.prefer ?? query.prefer ?? remembered?.prefer ?? 'balanced';
+  const spiceSaid = f.min_spice !== undefined || f.max_spice !== undefined || query.spicy || query.mild;
+  const { ranked, why } = rank(matches, preference, spiceSaid ? null : remembered?.taste);
   // Grouping keeps the order, so the restaurant with the best dish comes first.
   const found = [...Map.groupBy(ranked, (m) => m.restaurant)].map(([r, group]) => {
     return {

@@ -33,7 +33,8 @@ async function readGroupPart(sql: Sql, user: User, cart: { group_id: string | nu
   const everyone: Eater = { diet: people.reduce<Eater['diet']>((d, p) => stricter(d, p.eater.diet), host.diet), allergens: [...new Set(people.flatMap((p) => p.eater.allergens))] };
   const rows = await sql.query<{ member_id: string | null; dish_id: string; quantity: number }>('SELECT member_id, dish_id, quantity FROM cart_assignments WHERE user_id=$1', [user.id]);
   const order = (id: string | null) => (id === null ? members.length : members.findIndex((m) => m.id === id));
-  rows.sort((a, b) => order(a.member_id) - order(b.member_id));
+  // Always the same order, because the confirmation covers this list exactly.
+  rows.sort((a, b) => order(a.member_id) - order(b.member_id) || (a.dish_id < b.dish_id ? -1 : 1));
   const personFor = (id: string | null) => (id === null ? { name: 'Everyone', eater: everyone } : people.find((p) => p.id === id));
   return {
     view: {

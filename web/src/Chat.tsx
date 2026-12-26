@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, talk } from './api.ts';
+import { ApiError, savedChat, talk } from './api.ts';
 import { asError, Dish, Photo, Problem } from './parts.tsx';
-import { type Asked, Evidence, Reading, Recovery } from './Rules.tsx';
+import { type Asked, Evidence, merged, Reading, Recovery, Rule } from './Rules.tsx';
+import { Usual } from './Usual.tsx';
 
-export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean }
+export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; doing?: string; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean }
 const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', get_menu: 'Read a menu', add_to_cart: 'Changed the cart', view_cart: 'Looked at the cart', preview_order: 'Prepared a preview', place_order: 'Placed the order', track_order: 'Checked the order', cancel_order: 'Cancelled the order' };
+const DOING: Record<string, string> = { search_restaurants: 'Searching dishes', get_menu: 'Reading a menu', add_to_cart: 'Changing the cart', view_cart: 'Looking at the cart', preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order' };
 /** Each city serves different food, so only suggest what an open restaurant there really has. */
 const ideas = (city: string): [say: string, picture: string][] => [
   ['Something spicy and veg under 300', 'Kadai Paneer'],
@@ -13,9 +15,8 @@ const ideas = (city: string): [say: string, picture: string][] => [
   ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Show me something sweet', 'Gulab Jamun'] : ['Show me a veg thali', 'Veg Thali (Coastal)'],
 ];
 
-export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview, onReview, name, city, active }: { name: string; city: string; active: any[]; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<any>; onPreview: (p: any) => void; onReview?: () => void }) {
+export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, version, refresh, onPreview, onReview, name, city, active }: { busy: boolean; setBusy: (b: boolean) => void; version: number; name: string; city: string; active: any[]; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<any>; onPreview: (p: any) => void; onReview?: () => void }) {
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ error: ApiError; message: string } | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -33,7 +34,8 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
     try {
       await talk(message, (e) => {
         if (e.type === 'text') change((l) => ({ ...l, text: l.text + e.text }));
-        else if (e.type === 'tool') change((l) => ({ ...l, tools: [...l.tools!, e] }));
+        else if (e.type === 'tool_start') change((l) => ({ ...l, doing: e.name }));
+        else if (e.type === 'tool') change((l) => ({ ...l, doing: undefined, tools: [...l.tools!, e] }));
         else if (e.type === 'search') change((l) => ({ ...l, search: e }));
         else if (e.type === 'options') change((l) => ({ ...l, options: e }));
         else if (e.type === 'fallback') change((l) => ({ ...l, fallback: true }));
@@ -42,7 +44,15 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
         else if (e.type === 'order') { change((l) => ({ ...l, ordered: true })); onPreview(null); }
         else if (e.type === 'error') failed = new ApiError({ code: 'CHAT_FAILED', message: e.message });
       });
-    } catch (e) { failed = asError(e); }
+    } catch (e) {
+      failed = asError(e);
+      // The server finishes and saves the answer without us, so fetch it. The message is never sent twice.
+      if (failed.code === 'ANSWER_CUT') try {
+        const chat = await savedChat();
+        if (chat.turns >= failed.details.turn) { failed = null; onPreview(null); change((l) => ({ ...l, text: chat.history.at(-1).content })); setWaiting(chat.waiting_for_yes); }
+      } catch { /* the message above says what to do */ }
+    }
+    change((l) => ({ ...l, doing: undefined }));
     if (failed) { setError({ error: failed, message }); setLines((l) => l.filter((x) => x.who !== 'genie' || x.text || x.tools?.length)); }
     setBusy(false);
     // Keep the rules as they were for this answer, so an old message never shows a rule that came later.
@@ -51,6 +61,10 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
     box.current?.focus();
   };
 
+  const lastGenie = lines.findLastIndex((l) => l.who === 'genie');
+  // On a phone the ticket with the rules is on another tab, so they are repeated here. They are changed there.
+  const now = merged([], active);
+  const rulesNow = now.length > 0 && <ul className="rules-now" aria-label="Your current rules">{now.map((r) => <li key={r.type + r.value}><Rule {...r} /></li>)}</ul>;
   const form = <form className="say" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
     <label className="sr" htmlFor="say">Message to Genie</label>
     <textarea id="say" ref={box} rows={1} maxLength={1000} value={text} placeholder="Tell Genie what you want" onChange={(e) => setText(e.target.value)}
@@ -61,7 +75,9 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
   if (!lines.length) return <section className="chat fresh" aria-label="Chat with Genie">
     <h1>What would you like to eat{name && `, ${name}`}?</h1>
     <p>Say it your way, in English or Hinglish. Genie finds dishes that fit your rules, and nothing is ordered until you approve it.</p>
+    {rulesNow}
     {form}
+    <Usual refresh={refresh} version={version} />
     <ul className="ideas">{ideas(city).map(([t, picture]) => <li key={t}><button type="button" onClick={() => void send(t)}><Photo name={picture} /><span>{t}</span></button></li>)}</ul>
   </section>;
 
@@ -71,7 +87,8 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
         <span className="sr">{l.who === 'you' ? 'You said' : l.who === 'genie' ? 'Genie said' : 'Order update'}</span>
         {l.search && <Reading asked={l.search.asked} active={rules} />}
         {l.fallback && <p className="fallback">Answered without AI</p>}
-        {l.text ? <p className="said">{l.text.trim()}</p> : busy && l.who === 'genie' && <p className="said thinking">{l.tools?.length ? 'Checking the menus' : 'Reading your request'}</p>}
+        {l.text && <p className="said">{l.text.trim()}</p>}
+        {busy && l.who === 'genie' && i === lastGenie && (l.doing || !l.text) && <p className="said thinking">{l.doing ? DOING[l.doing] ?? 'Working' : l.tools?.length ? 'Writing the answer' : 'Reading your request'}</p>}
         {l.search && l.search.found.total === 0 ? <Recovery found={l.search.found} asked={l.search.asked} active={rules} refresh={refresh} />
           : l.options && <ul className="dishes">{l.options.dishes.map((d, n) => <Dish key={d.dish_id} dish={d} refresh={refresh} first={n === 0}><Evidence dish={d} asked={l.search?.asked ?? []} active={rules} why={n === 0 ? l.options!.why_first : undefined} /></Dish>)}</ul>}
         {l.tools && l.tools.length > 0 && <details className="trace"><summary>{l.tools.length === 1 ? '1 step' : `${l.tools.length} steps`} Genie took</summary><ol>{l.tools.map((t, n) => <li key={n}><b>{TOOL[t.name] ?? t.name}</b>{t.ok ? '' : <span className="reason">, refused</span>}. {t.summary} <code>{t.name}</code> <span className="muted">{t.ms} ms</span></li>)}</ol></details>}
@@ -79,6 +96,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
       {error && <Problem error={error.error} retry={() => void send(error.message)} />}
       {waiting && !busy && <div className="answers"><button type="button" className="primary" onClick={() => void send('Yes')}>Yes, place the order</button><button type="button" className="secondary" onClick={() => void send('No, not now')}>Not now</button>{onReview && <button type="button" className="link" onClick={onReview}>See every check first</button>}</div>}
     </div>
+    {rulesNow}
     {form}
   </section>;
 }

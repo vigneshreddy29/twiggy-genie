@@ -6,6 +6,7 @@ import { allergensIn, isYes, wantsToOrder } from '../src/agent.ts';
 import { createApp } from '../src/app.ts';
 import { openDb, type Db } from '../src/db.ts';
 import { modelFromEnv, type Message, type Model } from '../src/llm.ts';
+import { createUser, issueToken } from '../src/users.ts';
 
 /** A scripted AI: each entry is either words to say or tools to call. */
 type Step = string | [name: string, args: object][];
@@ -35,9 +36,8 @@ before(async () => {
 after(async () => { server.closeAllConnections(); server.close(); await db.close(); });
 
 async function person(profile: object = {}) {
-  const res = await fetch(`${base}/api/eval/token`, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 500, ...profile }) });
-  const { token } = (await res.json()) as { token: string };
+  const user = await createUser(db, { diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 500, ...profile });
+  const token = await issueToken(db, user.id, 'session');
   const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   return {
     async say(message: string, ...steps: Step[]) {
@@ -211,4 +211,32 @@ test('code tells a request to order from browsing and from questions about an or
 test('a dead end still ends with one real dish', async () => {
   const p = await person({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' });
   assert.match((await p.say('a dessert under 150', [['search_restaurants', { cuisine: 'Desserts', max_price: 150 }]], 'I found none.')).text, /cheapest .* ₹\d+ .*above/);
+});
+
+test('a limit the user said is saved with the order even when the AI forgets it, in both languages', async () => {
+  for (const [message, limits] of [
+    ['order one idli sambar under 600', [600, null]], ['ek idli sambar order kar do, 600 ke andar', [600, null]],
+    ['order one idli sambar within 45 minutes', [null, 45]], ['ek idli sambar order kar do, 45 minute mein', [null, 45]],
+  ] as const) {
+    const p = await person();
+    await p.say(message, orderIdli);
+    const { limits: saved } = await p.get('/cart');
+    assert.deepEqual([saved.max_total, saved.max_eta_minutes], limits, message);
+  }
+});
+test('a forgotten or invented limit cannot let a dish over the user\'s own number into the cart', async () => {
+  for (const args of [{}, { max_total: 900 }]) {
+    const p = await person();
+    await p.say('order one idli sambar under 250', [['add_to_cart', { dish_id: 'D0005', ...args }]], 'That is over your limit.');
+    const cart = await p.get('/cart');
+    assert.deepEqual([cart.items.length, cart.limits.max_total], [0, 250]);
+  }
+});
+test('numbers that are not limits do not become limits', async () => {
+  for (const message of ['order one idli sambar', 'order 2 idli sambar', 'order idli sambar, how many minutes will it take?', 'order one idli sambar for 8 people']) {
+    const p = await person();
+    await p.say(message, orderIdli);
+    const { limits } = await p.get('/cart');
+    assert.deepEqual([limits.max_total, limits.max_eta_minutes], [null, null], message);
+  }
 });

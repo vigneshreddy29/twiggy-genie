@@ -17,6 +17,15 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return data;
 }
 
+/** Waits for an answer that is still being written on the server, and returns the saved chat. Gives up after about 90 seconds. */
+export async function savedChat(): Promise<any> {
+  for (let tries = 0; ; tries++) {
+    const chat = await api('GET', '/chat').catch((e) => { if (e.code !== 'OFFLINE' || tries > 45) throw e; return null; });
+    if (chat && (!chat.answering || tries > 45)) return chat;
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+}
+
 /** Reads Genie's reply piece by piece as it is written. */
 export async function talk(message: string, onEvent: (event: any) => void): Promise<void> {
   let res: Response;
@@ -34,7 +43,7 @@ export async function talk(message: string, onEvent: (event: any) => void): Prom
       for (const part of parts) { const event = JSON.parse(part.slice(6)); finished ||= event.type === 'done' || event.type === 'error'; onEvent(event); }
     }
   } catch { /* handled below: the answer stopped early */ }
-  if (!finished) throw new ApiError({ code: 'OFFLINE', message: 'The connection broke while Genie was answering. Your cart is saved; check it before asking again.' });
+  if (!finished) throw new ApiError({ code: 'ANSWER_CUT', turn: Number(res.headers.get('x-turn')), message: 'The connection broke while Genie was answering. Your cart is saved; check it before asking again.' });
 }
 
 export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { createApp } from './app.ts';
 import { openDb } from './db.ts';
 import { modelFromEnv } from './llm.ts';
+import { stopServer } from './stop.ts';
 
 if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL)
   throw new Error('DATABASE_URL is required in production, otherwise orders would be lost on restart.');
@@ -14,4 +15,4 @@ if (!model) console.warn('No LLM_API_KEY set: the chat is off, everything else w
 const server = createApp(db, model).listen(port, () => console.log(`Twiggy is running on http://localhost:${port}`));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, () => server.close(() => void db.close().then(() => process.exit(0))));
+  process.once(signal, () => void stopServer(server, db).then(() => process.exit(0)));

@@ -151,7 +151,15 @@ CREATE TABLE cart_assignments (
   quantity integer NOT NULL
 );
 CREATE INDEX assignments_by_cart ON cart_assignments (user_id);
-ALTER TABLE orders ADD COLUMN assignments jsonb;`];
+ALTER TABLE orders ADD COLUMN assignments jsonb;`,
+`ALTER TABLE constraints DROP CONSTRAINT constraints_type_check, DROP CONSTRAINT constraints_level_check;
+ALTER TABLE constraints ADD CONSTRAINT constraints_type_check CHECK (type IN ('allergen','diet','max_total','max_eta_minutes','taste','prefer')),
+  ADD CONSTRAINT constraints_level_check CHECK (level IN ('protected','strict','preference')),
+  ADD CONSTRAINT constraints_preference_check CHECK ((type IN ('taste','prefer')) = (level = 'preference'));`,
+`ALTER TABLE groups ADD COLUMN restaurant_id text, ADD COLUMN invite_open boolean NOT NULL DEFAULT true,
+  ADD COLUMN expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours';
+ALTER TABLE group_members ADD COLUMN picks jsonb NOT NULL DEFAULT '[]';`,
+`ALTER TABLE users ADD COLUMN usual_on boolean NOT NULL DEFAULT true, ADD COLUMN usual_since timestamptz;`];
 
 async function migrate(sql: Script): Promise<void> {
   await sql.query('CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
@@ -166,7 +174,7 @@ async function migrate(sql: Script): Promise<void> {
 /** Real Postgres when DATABASE_URL is set; otherwise an embedded Postgres, so tests run the same SQL. */
 export async function openDb(url = process.env.DATABASE_URL, dataDir?: string): Promise<Db> {
   if (url) {
-    const pool = new pg.Pool({ connectionString: url, max: 8 });
+    const pool = new pg.Pool({ connectionString: url, max: 8, connectionTimeoutMillis: 10_000 });
     pool.on('error', (error) => console.error('idle database connection failed:', error.message));
     const setup = await pool.connect();
     try {

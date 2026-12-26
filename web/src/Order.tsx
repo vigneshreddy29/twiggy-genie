@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { type ApiError, api, rupees } from './api.ts';
 import { asError, Photo, Problem } from './parts.tsx';
 import { Ledger, merged, Rule } from './Rules.tsx';
+import { Usual } from './Usual.tsx';
 
 /** What the server says about a decision, in the words the whole app uses. */
 export const STAMP: Record<string, string> = {
@@ -60,7 +61,7 @@ export function Checkout({ cart, onCart, preview, status, active, refresh, onAga
     </div>
     <div className="decision" aria-label="Decision">
       <p className="status" role="status"><span>Decision</span><b>{now ? STAMP[now] : status.error ? 'Could not check' : 'Checking'}</b></p>
-      <div className="applied">{merged([], active).length > 0 && <><span className="label">Your rules</span><ul>{merged([], active).map((r) => <li key={r.type + r.value}><Rule type={r.type} value={r.value} /></li>)}</ul></>}</div>
+      <div className="applied">{merged([], active.filter((r) => r.level !== 'preference')).length > 0 && <><span className="label">Your rules</span><ul>{merged([], active.filter((r) => r.level !== 'preference')).map((r) => <li key={r.type + r.value}><Rule type={r.type} value={r.value} /></li>)}</ul></>}</div>
       {receipt ? <Checks receipt={receipt} open /> : <Problem error={status.error} retry={status.check} />}
       <Problem error={error} />
       {open && <div className="approve">{second && <p className="second" role="alert">This is a large order: <b>{rupees(preview.total)}</b>. Approve it once more to place it.</p>}
@@ -71,7 +72,7 @@ export function Checkout({ cart, onCart, preview, status, active, refresh, onAga
 }
 
 /** One ticket from request to delivery: the rules, then the food, then the approval, then the order. */
-export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMenu, onProfile, onMove }: { onMove: (city: string) => Promise<void>; data: any; preview: any; status: ReturnType<typeof useReceipt>; refresh: () => Promise<unknown>; onReview: () => Promise<void>; onOpen: () => void; onMenu: () => void; onProfile: () => void }) {
+export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMenu, onProfile, onMove, usual }: { usual?: number; onMove: (city: string) => Promise<void>; data: any; preview: any; status: ReturnType<typeof useReceipt>; refresh: () => Promise<unknown>; onReview: () => Promise<void>; onOpen: () => void; onMenu: () => void; onProfile: () => void }) {
   const { cart, rules, order } = data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -84,7 +85,8 @@ export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMen
   return <div className="ticket">
     <Ledger active={rules.active} refresh={refresh} onEditProfile={onProfile} />
     <section className="food" aria-busy={busy} aria-label="Cart"><h2>{cart.items.length ? cart.restaurant_name : 'Your order'}</h2>
-      {!cart.items.length ? <p className="muted">Nothing here yet. Ask Genie, or <button type="button" className="link" onClick={onMenu}>browse the menu</button>.</p> : <>
+      {!cart.items.length ? <p className="muted">Nothing here yet. Ask Genie, or <button type="button" className="link" onClick={onMenu}>browse the menu</button>.</p> : null}
+      {!cart.items.length ? usual !== undefined && <Usual refresh={refresh} version={usual} /> : <>
         <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><span className="grow">{i.name}<span className="muted">{rupees(i.price)} each</span></span>
           {cart.group || stranded ? <span>× {i.quantity}</span> : <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite" key={i.quantity}>{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}
           <span className="money">{rupees(i.line_total)}</span></li>)}</ul>

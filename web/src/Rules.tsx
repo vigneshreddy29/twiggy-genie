@@ -21,7 +21,7 @@ export function ruleWords(type: string, value: string): string {
   if (type === 'veg') return 'Vegetarian';
   return value[0]!.toUpperCase() + value.slice(1);
 }
-export const kindOf = (type: string): Kind => (type === 'allergen' ? 'never' : ['spicy', 'mild', 'cuisine', 'food', 'prefer'].includes(type) ? 'wish' : 'limit');
+export const kindOf = (type: string): Kind => (type === 'allergen' ? 'never' : ['taste', 'spicy', 'mild', 'cuisine', 'food', 'prefer'].includes(type) ? 'wish' : 'limit');
 const KIND: Record<Kind, string> = { never: 'Never relaxed', limit: 'Only you can change it', wish: 'Preference' };
 
 export function Rule({ type, value }: { type: string; value: string }) {
@@ -33,7 +33,9 @@ export function Rule({ type, value }: { type: string; value: string }) {
 export function merged(asked: Asked[], active: any[]): { type: string; value: string }[] {
   const saved = active.filter((r) => !(r.type === 'diet' && r.value === 'nonveg'));
   const vegSaved = saved.some((r) => r.type === 'diet' && r.value !== 'eggetarian');
-  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved))];
+  // A taste said in this request is also in the ledger by now, so show it once.
+  const known = new Set(saved.map((r) => ruleWords(r.type, r.value)));
+  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved) && !(kindOf(a.type) === 'wish' && known.has(ruleWords(a.type, a.value))))];
   const order: Kind[] = ['never', 'limit', 'wish'];
   return all.sort((a, b) => order.indexOf(kindOf(a.type)) - order.indexOf(kindOf(b.type)));
 }
@@ -55,7 +57,7 @@ export function Evidence({ dish, asked, active, why }: { dish: any; asked: Asked
     if (type === 'jain') return dish.jain_friendly ? 'Marked Jain friendly' : 'Not marked Jain friendly';
     if (type === 'max_price' || type === 'max_total') return rupees(dish.price);
     if (type === 'max_eta_minutes') return `About ${dish.eta_minutes} minutes`;
-    if (type === 'spicy' || type === 'mild') return `Spice ${dish.spice_level} of 5, ${SPICE[dish.spice_level]}`;
+    if (type === 'taste' || type === 'spicy' || type === 'mild') return `Spice ${dish.spice_level} of 5, ${SPICE[dish.spice_level]}`;
     return null;
   };
   const rows = merged(asked, active).flatMap((r) => { const text = says(r.type); return text ? [{ ...r, text }] : []; });
@@ -100,7 +102,7 @@ function Change({ c, asked, active, refresh }: { c: any; asked: Asked[]; active:
   const [error, setError] = useState<ApiError | null>(null);
   const limit = LIMIT[c.change]!;
   const spice = c.change === 'min_spice' || c.change === 'max_spice';
-  const stays = merged(asked, active).filter((r) => r.type !== c.change && !(spice && (r.type === 'spicy' || r.type === 'mild')) && r.type !== 'food' && r.type !== 'prefer');
+  const stays = merged(asked, active).filter((r) => r.type !== c.change && !(spice && ['taste', 'spicy', 'mild'].includes(r.type)) && r.type !== 'food' && r.type !== 'prefer');
   const allow = async (fresh = false) => {
     setState('busy'); setError(null);
     try { await api('POST', '/cart', { dish_id: c.dish.dish_id, ...(fresh && { start_new_cart: true }) }); await refresh(); setState('done'); } catch (e) { setError(asError(e)); setState('idle'); }
@@ -128,5 +130,5 @@ export function Ledger({ active, refresh, onEditProfile }: { active: any[]; refr
           : <button type="button" className="link" onClick={() => setAsking(r.id)} aria-label={`Remove ${ruleWords(r.type, r.value)}`}>Remove</button>}
     </li>)}</ul></div>;
   };
-  return <section className="ledger" aria-label="Your requirements">{group('never', 'Never')}{group('limit', 'Only you can change')}<Problem error={error} /></section>;
+  return <section className="ledger" aria-label="Your requirements">{group('never', 'Never')}{group('limit', 'Only you can change')}{group('wish', 'Preferences for this order')}<Problem error={error} /></section>;
 }

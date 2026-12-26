@@ -5,6 +5,7 @@ import { Checks, STAMP } from './Order.tsx';
 import { type Asked, Evidence, Reading, Recovery, Rule } from './Rules.tsx';
 import { CityField, keptCity } from './Location.tsx';
 import { PHOTOS } from './photos.ts';
+import { UsualSetting } from './Usual.tsx';
 
 const FILTERS: [name: string, filter: object][] = [['Vegetarian', { veg_only: true }], ['Up to ₹200', { max_price: 200 }], ['Within 30 minutes', { max_eta_minutes: 30 }], ['Spicy', { min_spice: 3 }]];
 
@@ -74,6 +75,7 @@ export function Account({ user, choices, onSaved, onLogout }: { user: any; choic
       <Problem error={error} />
       <button type="submit" className="primary" disabled={state === 'busy'}>{state === 'busy' ? 'Saving' : 'Save profile'}</button> <span role="status">{state === 'saved' ? 'Profile saved' : ''}</span>
     </form>
+    <UsualSetting />
     <h2>Use Twiggy from another AI assistant</h2>
     <p>Claude Desktop, Cursor and others can order for you through our MCP server. The same rules apply to them, and they cannot remove an allergy.</p>
     <p>Server address: <code>{location.origin}/mcp</code></p>
