@@ -65,7 +65,7 @@ test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
             if (p.user.diet === 'jain') assert.ok(raw.jain_friendly);
             assert.ok(r.is_open && r.city === p.user.city);
           }
-          p.said.clear();
+          // An allergy said earlier must still hold for the next order, so p.said is never cleared.
           p.preview = undefined;
           if (random() < 0.3) assert.equal((await cancelOrder(db, p.user, order.order_id)).status, 'CANCELLED');
         } catch (error) {

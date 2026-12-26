@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export interface Restaurant {
@@ -9,11 +10,18 @@ export interface Dish {
   spice_level: number; allergens: string[]; price: number; prep_minutes: number; rating: number;
 }
 
-const load = <T>(file: string): T =>
-  JSON.parse(readFileSync(new URL(`../data/${file}`, import.meta.url), 'utf8')) as T;
+const digest = createHash('sha256');
+function load<T>(file: string): T {
+  const text = readFileSync(new URL(`../data/${file}`, import.meta.url), 'utf8');
+  digest.update(text);
+  return JSON.parse(text) as T;
+}
 
 const restaurants = load<Restaurant[]>('restaurants.json');
 const dishes = load<Dish[]>('dishes.json');
+
+/** Changes whenever the menu data changes. Saved in every confirmation. */
+export const DATA_VERSION = digest.digest('hex').slice(0, 12);
 
 /** The menu data never changes at runtime, so it lives in memory and search needs no database. */
 export const catalogue = {

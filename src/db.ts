@@ -1,13 +1,15 @@
 import pg from 'pg';
 
 export interface Sql { query<T>(text: string, params?: unknown[]): Promise<T[]> }
+type Script = Sql & { exec(text: string): Promise<unknown> };
 export interface Db extends Sql {
   /** Everything inside `work` is saved together, or not at all. */
   tx<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
-const SCHEMA = `
+/** Applied once each, in order. Never edit one that has been released: add another. */
+export const MIGRATIONS = [`
 CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text UNIQUE,
@@ -71,14 +73,64 @@ CREATE TABLE IF NOT EXISTS order_items (
   price integer NOT NULL,
   quantity integer NOT NULL,
   PRIMARY KEY (order_id, dish_id)
-);`;
+);`,
+`ALTER TABLE users ADD COLUMN version integer NOT NULL DEFAULT 1;
+ALTER TABLE carts ADD COLUMN version integer NOT NULL DEFAULT 1;
+ALTER TABLE carts ADD COLUMN constraint_version integer NOT NULL DEFAULT 1;
+CREATE TABLE constraints (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type text NOT NULL CHECK (type IN ('allergen','diet','max_total','max_eta_minutes')),
+  value text NOT NULL,
+  said text NOT NULL,
+  level text NOT NULL CHECK (level IN ('protected','strict')),
+  scope text NOT NULL CHECK (scope IN ('user','order')),
+  source text NOT NULL CHECK (source IN ('chat','app','assistant')),
+  version integer NOT NULL,
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','superseded','ended','removed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  ended_at timestamptz
+);
+CREATE UNIQUE INDEX one_active_allergen ON constraints (user_id, value) WHERE type = 'allergen' AND state = 'active';
+CREATE UNIQUE INDEX one_active_limit ON constraints (user_id, type) WHERE type <> 'allergen' AND state = 'active';
+CREATE INDEX constraints_by_user ON constraints (user_id, version DESC);
+INSERT INTO constraints (user_id, type, value, said, level, scope, source, version)
+  SELECT user_id, 'allergen', a, a, 'protected', 'user', 'assistant', 1 FROM carts, jsonb_array_elements_text(avoid_allergens) a;
+INSERT INTO constraints (user_id, type, value, said, level, scope, source, version)
+  SELECT user_id, 'max_total', max_total::text, max_total::text, 'strict', 'order', 'assistant', 1 FROM carts WHERE max_total IS NOT NULL;
+INSERT INTO constraints (user_id, type, value, said, level, scope, source, version)
+  SELECT user_id, 'max_eta_minutes', max_eta_minutes::text, max_eta_minutes::text, 'strict', 'order', 'assistant', 1 FROM carts WHERE max_eta_minutes IS NOT NULL;
+ALTER TABLE carts DROP COLUMN avoid_allergens, DROP COLUMN max_total, DROP COLUMN max_eta_minutes;
+ALTER TABLE tokens DROP CONSTRAINT tokens_kind_check;
+ALTER TABLE tokens ADD CONSTRAINT tokens_kind_check CHECK (kind IN ('session','mcp','eval','genie'));
+ALTER TABLE orders ADD COLUMN confirmation_id text UNIQUE;
+ALTER TABLE orders ADD COLUMN consent text;`];
+
+async function migrate(sql: Script): Promise<void> {
+  await sql.query('CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  const done = (await sql.query<{ version: number }>('SELECT version FROM migrations')).map((r) => r.version);
+  for (const [i, script] of MIGRATIONS.entries()) {
+    if (done.includes(i + 1)) continue;
+    await sql.exec(script);
+    await sql.query('INSERT INTO migrations (version) VALUES ($1)', [i + 1]);
+  }
+}
 
 /** Real Postgres when DATABASE_URL is set; otherwise an embedded Postgres, so tests run the same SQL. */
 export async function openDb(url = process.env.DATABASE_URL, dataDir?: string): Promise<Db> {
   if (url) {
     const pool = new pg.Pool({ connectionString: url, max: 8 });
     pool.on('error', (error) => console.error('idle database connection failed:', error.message));
-    await pool.query(SCHEMA);
+    const setup = await pool.connect();
+    try {
+      await setup.query('BEGIN');
+      await setup.query('SELECT pg_advisory_xact_lock(4207)'); // Two servers starting together must not both migrate.
+      await migrate({ exec: (text) => setup.query(text), query: async <T>(text: string, params: unknown[] = []) => (await setup.query(text, params)).rows as T[] });
+      await setup.query('COMMIT');
+    } catch (error) {
+      await setup.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { setup.release(); }
     return {
       query: async <T>(text: string, params: unknown[] = []) => (await pool.query(text, params)).rows as T[],
       async tx(work) {
@@ -103,7 +155,7 @@ export async function openDb(url = process.env.DATABASE_URL, dataDir?: string): 
   }
   const { PGlite } = await import('@electric-sql/pglite');
   const lite = new PGlite(dataDir);
-  await lite.exec(SCHEMA);
+  await lite.transaction((t) => migrate({ exec: (text) => t.exec(text), query: async <T>(text: string, params: unknown[] = []) => (await t.query(text, params)).rows as T[] }));
   return {
     query: async <T>(text: string, params: unknown[] = []) => (await lite.query(text, params)).rows as T[],
     tx: (work) =>

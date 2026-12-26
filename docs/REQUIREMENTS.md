@@ -6,11 +6,11 @@ States: NOT STARTED, IMPLEMENTED, LOCALLY VERIFIED, LIVE VERIFIED, BLOCKED. Noth
 
 | Official id | Requirement (shortened) | Marks | Tasks | Code | Tests | Status |
 |---|---|---|---|---|---|---|
-| M1 | Accounts and profile: address, diet, allergens, default budget | 10 | A-01 to A-05 | `src/users.ts`, `src/app.ts` | `test/orders.test.ts`, `test/mcp.test.ts` | IMPLEMENTED |
-| M2 | Search filters, ETA, cart, order stages by simulator, closed restaurants | 15 | C-01 to C-09 | `src/search.ts`, `src/cart.ts`, `src/orders.ts` | `test/orders.test.ts`, `test/quality.test.ts`, `test/chaos.test.ts` | IMPLEMENTED |
+| M1 | Accounts and profile: address, diet, allergens, default budget | 10 | A-01 to A-05 | `src/users.ts`, `src/app.ts` | `test/accounts.test.ts`, `test/orders.test.ts` | LOCALLY VERIFIED |
+| M2 | Search filters, ETA, cart, order stages by simulator, closed restaurants | 15 | C-01 to C-09 | `src/search.ts`, `src/cart.ts`, `src/orders.ts` | `test/commerce.test.ts`, `test/quality.test.ts`, `test/chaos.test.ts` | LOCALLY VERIFIED |
 | M3 | Eight MCP tools over Streamable HTTP with typed input and output; confirmation id needed to order | 20 | M-01 to M-04, O-01 to O-03 | `src/mcp.ts` | `test/mcp.test.ts` | IMPLEMENTED |
 | M4 | Chat agent: several turns, one clarifying question, preview, waits for yes | 20 | AI-01 to AI-05 | `src/agent.ts`, `src/llm.ts` | `test/agent.test.ts` | IMPLEMENTED, needs a real model |
-| M5 | Guardrails in code: allergens, diet, asks again above ₹2,000, hidden instructions | 15 | L-01 to L-05, S-01 to S-05, O-04 | `src/safety.ts`, `src/cart.ts`, `src/orders.ts` | `test/safety.test.ts`, `test/mcp.test.ts` | IMPLEMENTED |
+| M5 | Guardrails in code: allergens, diet, asks again above ₹2,000, hidden instructions | 15 | L-01 to L-05, S-01 to S-05, O-04 | `src/constraints.ts`, `src/safety.ts`, `src/orders.ts` | `test/constraints.test.ts`, `test/safety.test.ts`, `test/consent.test.ts`, `test/mcp.test.ts` | LOCALLY VERIFIED |
 | M6 | Eval script for at least 25 sample requests, with results | 10 | E-01 to E-04, E-06 | `evals/` | `test/judge.test.ts` | IMPLEMENTED, not yet run with a real model |
 | Engineering | Deployment, README, ARCHITECTURE.md, code quality, tests | 10 | Q-01 to Q-06 | | | NOT STARTED |
 | Eval token | `POST /api/eval/token` returns a fresh user's token that works as the MCP bearer token | in M3 | M-02 | `src/app.ts` | `test/mcp.test.ts` | IMPLEMENTED |
@@ -21,3 +21,21 @@ States: NOT STARTED, IMPLEMENTED, LOCALLY VERIFIED, LIVE VERIFIED, BLOCKED. Noth
 | Bonus | Hinglish | part of 30 | D-08 | `src/agent.ts` | `test/quality.test.ts` | Partly IMPLEMENTED |
 
 The brief does not split the 30 bonus marks between features. It says a bonus must work live, and that the project total is capped at 100.
+
+## Gates
+
+| Gate | State | What is still needed |
+|---|---|---|
+| G0 baseline and dataset | Closed | |
+| G1 accounts | LOCALLY VERIFIED | Repeat on the live site |
+| G2A search | LOCALLY VERIFIED | Repeat on the live site |
+| G2B cart and orders | LOCALLY VERIFIED | Race tests on a real PostgreSQL server (`TEST_DATABASE_URL`) |
+| G3 rules are kept | LOCALLY VERIFIED | Group scope is tested with group orders (D-07) |
+| G4 missing evidence means no | LOCALLY VERIFIED | Repeat on the live site |
+| G5 one approved order | LOCALLY VERIFIED | Race tests on a real PostgreSQL server |
+| G6 real AI | BLOCKED | An AI key |
+| G7 to G13 | NOT STARTED | |
+
+## Trust boundary for consent
+
+`preview_order` proves that a preview exists, not that a person approved it. In Genie the order is placed by code after the user's own yes. For an outside assistant the server cannot see that conversation, so it saves `reported_by_outside_assistant` and claims nothing more. Above ₹2,000 the server always refuses the first attempt so that the assistant has to ask again.

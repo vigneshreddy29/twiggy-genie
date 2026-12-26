@@ -123,7 +123,7 @@ test('large orders need two separate yeses', async () => {
 test('an allergy the user said is enforced even when the AI forgets it', async () => {
   const p = await person();
   const r = await p.say('upma, no nuts', [['add_to_cart', { dish_id: 'D0003' }]], 'That one has nuts.');
-  assert.equal(r.events.find((e) => e.type === 'tool').ok, false);
+  assert.equal(r.events.find((e) => e.type === 'tool' && e.name === 'add_to_cart').ok, false);
   await p.say('just add it', [['add_to_cart', { dish_id: 'D0003' }]], 'Still not safe.');
   assert.equal((await p.get('/cart')).items.length, 0);
 });

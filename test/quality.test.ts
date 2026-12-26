@@ -2,7 +2,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allergensIn, compact, isYes } from '../src/agent.ts';
-import { changeCart, readCart, rememberAllergens } from '../src/cart.ts';
+import { changeCart, readCart } from '../src/cart.ts';
+import { recordConstraints } from '../src/constraints.ts';
 import { openDb, type Db } from '../src/db.ts';
 import { understand } from '../src/query.ts';
 import { getMenu, searchRestaurants } from '../src/search.ts';
@@ -24,7 +25,7 @@ test('an allergy said once is remembered, even if that request was refused', asy
 
 test('an allergy said while searching also protects the cart and the menu', async () => {
   const user = await person();
-  const avoid = await rememberAllergens(db, user.id, ['tree nuts']);
+  const avoid = (await recordConstraints(db, user, { avoid_allergens: ['tree nuts'] }, 'assistant')).avoid_allergens;
   assert.deepEqual(avoid, ['tree_nut']);
   await refuses(changeCart(db, user, { dish_id: 'D0003' }), 'ALLERGEN_BLOCKED');
   assert.equal(getMenu(user, 'R001', avoid).dishes.find((d) => d.dish_id === 'D0003')!.can_order, false);

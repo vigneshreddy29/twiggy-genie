@@ -4,22 +4,23 @@ import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@mo
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as z from 'zod/v4';
 import { connectTools, newChat, runTurn, type AgentEvent, type ChatState } from './agent.ts';
-import { changeCart, clearCart, readCart, rememberAllergens } from './cart.ts';
+import { changeCart, clearCart, readCart } from './cart.ts';
+import { listConstraints, readLimits, removeConstraint, searchFor, type Source } from './constraints.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import type { Model } from './llm.ts';
-import { buildMcpServer } from './mcp.ts';
-import { cancelOrder, placeOrder, previewOrder, trackOrder } from './orders.ts';
-import { getMenu, searchRestaurants } from './search.ts';
-import { createUser, issueToken, logIn, revokeToken, updateProfile, verifyToken, type User } from './users.ts';
+import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
+import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder } from './orders.ts';
+import { getMenu } from './search.ts';
+import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
-  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404,
+  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404,
   INVALID_DIET: 400, INVALID_CITY: 400, INVALID_INPUT: 400, TOO_MANY_REQUESTS: 429,
 };
 
 const profileShape = z.object({
-  diet: z.string().max(20), allergens: z.array(z.string().max(40)).max(20).default([]), city: z.string().max(60),
+  diet: z.string().max(20), allergens: z.array(z.string().max(40)).max(20).optional(), city: z.string().max(60),
   budget: z.number().int().positive().max(100_000).optional(), address: z.string().max(200).optional(), name: z.string().max(60).optional(),
   lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
 });
@@ -55,14 +56,14 @@ export function createApp(db: Db, model?: Model) {
   app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
 
   // --- MCP ---
-  const mcp = toNodeHandler(createMcpHandler(({ authInfo }) => buildMcpServer(db, authInfo!.extra!.user as User)));
+  const mcp = toNodeHandler(createMcpHandler(({ authInfo }) => buildMcpServer(db, authInfo!.extra!.user as User, authInfo!.extra!.kind as TokenKind)));
   const bearer = requireBearerAuth({
     verifier: {
       async verifyAccessToken(token): Promise<AuthInfo> {
         const found = await verifyToken(db, token);
         // A browser session is not accepted here, so a stolen cookie value cannot drive the MCP server.
         if (!found || found.kind === 'session') throw new OAuthError(OAuthErrorCode.InvalidToken, 'Unknown or expired token');
-        return { token, clientId: found.user.id, scopes: [], expiresAt: Math.floor(found.expiresAt.getTime() / 1000), extra: { user: found.user } };
+        return { token, clientId: found.user.id, scopes: [], expiresAt: Math.floor(found.expiresAt.getTime() / 1000), extra: { user: found.user, kind: found.kind } };
       },
     },
   });
@@ -101,32 +102,34 @@ export function createApp(db: Db, model?: Model) {
     const found = token ? await verifyToken(db, token) : undefined;
     if (!found) throw new AppError('LOGIN_REQUIRED', 'Please log in.');
     res.locals.user = found.user;
+    res.locals.kind = found.kind;
     next();
   });
   const me = (res: Response) => res.locals.user as User;
+  const kind = (res: Response) => res.locals.kind as TokenKind;
+  const source = (res: Response): Source => (kind(res) === 'session' ? 'app' : 'assistant');
+  /** Anything that loosens a rule needs the person's own browser login. An assistant's token is refused. */
+  const personOnly = (_req: Request, res: Response, next: NextFunction) =>
+    next(kind(res) === 'session' ? undefined : new AppError('PERSON_ONLY', 'Only the account owner can do this, on their own screen.'));
 
   api.get('/me', (_req, res) => { res.json({ user: me(res) }); });
-  api.put('/me', async (req, res) => { res.json({ user: await updateProfile(db, me(res).id, parse(profileShape, req.body)) }); });
-  api.post('/mcp-token', limiter(10), async (_req, res) => { res.json({ token: await issueToken(db, me(res).id, 'mcp') }); });
-  api.post('/search', (req, res) => {
-    const filters = z.object({
-      query: z.string().max(100), cuisine: z.string().max(40), veg_only: z.boolean(), max_price: z.number(), min_rating: z.number(),
-      max_eta_minutes: z.number(), min_spice: z.number(), max_spice: z.number(), avoid_allergens: z.array(z.string().max(40)).max(20),
-      limit: z.number().int().min(1).max(20),
-    }).partial();
-    res.json(searchRestaurants(me(res), parse(filters, req.body ?? {})));
+  api.put('/me', personOnly, async (req, res) => { res.json({ user: await updateProfile(db, me(res).id, parse(profileShape.partial(), req.body)) }); });
+  api.post('/mcp-token', personOnly, limiter(10), async (_req, res) => { res.json({ token: await issueToken(db, me(res).id, 'mcp') }); });
+  api.delete('/mcp-token', personOnly, async (_req, res) => { await revokeAssistants(db, me(res).id); res.json({ ok: true }); });
+  api.get('/constraints', async (_req, res) => { res.json(await listConstraints(db, me(res))); });
+  api.delete('/constraints/:id', personOnly, async (req, res) => { await removeConstraint(db, me(res), String(req.params.id)); res.json(await listConstraints(db, me(res))); });
+  api.post('/search', async (req, res) => { res.json(await searchFor(db, me(res), parse(searchInput, req.body ?? {}), source(res))); });
+  api.get('/restaurants/:id/menu', async (req, res) => {
+    const limits = await readLimits(db, me(res).id);
+    res.json(getMenu(me(res), req.params.id, limits.avoid_allergens, limits.diet));
   });
-  api.get('/restaurants/:id/menu', async (req, res) => { res.json(getMenu(me(res), req.params.id, await rememberAllergens(db, me(res).id))); });
   api.get('/cart', async (_req, res) => { res.json(await readCart(db, me(res))); });
-  api.post('/cart', async (req, res) => {
-    const change = z.object({
-      dish_id: z.string(), quantity: z.number().int().optional(), mode: z.enum(['add', 'set', 'replace']).optional(),
-      replace_dish_id: z.string().optional(), start_new_cart: z.boolean().optional(),
-    });
-    res.json(await changeCart(db, me(res), parse(change, req.body)));
+  api.post('/cart', async (req, res) => { res.json(await changeCart(db, me(res), parse(cartInput, req.body), source(res))); });
+  // The person clearing their own cart also ends this order's limits. Allergies stay until removed one by one.
+  api.delete('/cart', async (_req, res) => {
+    await db.tx((sql) => clearCart(sql, me(res).id, kind(res) === 'session'));
+    res.json(await readCart(db, me(res)));
   });
-  // The person clearing their own cart in the app is the only way to forget an allergy said in chat.
-  api.delete('/cart', async (_req, res) => { await clearCart(db, me(res).id, true); res.json(await readCart(db, me(res))); });
   // --- Genie ---
   const readChat = async (userId: string) =>
     (await db.query<{ state: ChatState }>('SELECT state FROM chats WHERE user_id=$1', [userId]))[0]?.state ?? newChat();
@@ -153,14 +156,20 @@ export function createApp(db: Db, model?: Model) {
     const send = (event: AgentEvent | { type: 'error'; message: string }) => { res.write(`data: ${JSON.stringify(event)}\n\n`); };
     try {
       const state = await readChat(user.id);
-      token = await issueToken(db, user.id, 'mcp');
+      const confirming = state.pending?.confirmation_id;
+      token = await issueToken(db, user.id, 'genie');
       tools = await connectTools(`http://127.0.0.1:${req.socket.localPort}/mcp`, token);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
       try {
         await runTurn(state, message, tools, model, send);
       } catch (error) {
         console.error('chat failed:', error);
-        send({ type: 'error', message: 'Genie could not answer just now. Your cart is safe and nothing was ordered. Please try again.' });
+        // The order may have been saved even though the answer was lost, so look before saying anything about it.
+        const placed = confirming ? await orderFrom(db, user, confirming) : undefined;
+        if (placed) send({ type: 'order', order: placed });
+        send({ type: 'error', message: placed
+          ? `Your order ${placed.order_id} was placed, but Genie was interrupted. There is no need to order again.`
+          : 'Genie could not answer just now. Your cart is saved and nothing was ordered. Please try again.' });
       }
       await db.query('INSERT INTO chats (user_id, state) VALUES ($1,$2::jsonb) ON CONFLICT (user_id) DO UPDATE SET state=EXCLUDED.state',
         [user.id, JSON.stringify(state)]);
@@ -175,7 +184,7 @@ export function createApp(db: Db, model?: Model) {
   api.post('/orders/preview', async (_req, res) => { res.json(await previewOrder(db, me(res))); });
   api.post('/orders', async (req, res) => {
     const body = parse(z.object({ confirmation_id: z.string(), acknowledge_high_value: z.boolean().optional() }), req.body);
-    res.json(await placeOrder(db, me(res), body.confirmation_id, body.acknowledge_high_value));
+    res.json(await placeOrder(db, me(res), body.confirmation_id, body.acknowledge_high_value, kind(res)));
   });
   api.get('/orders/latest', async (_req, res) => { res.json(await trackOrder(db, me(res))); });
   api.get('/orders/:id', async (req, res) => { res.json(await trackOrder(db, me(res), req.params.id)); });

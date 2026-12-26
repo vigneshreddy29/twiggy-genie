@@ -49,9 +49,11 @@ test('everyday allergy words map to dataset names', () => {
   assert.deepEqual(normaliseAllergens(['none', ' ', '']), []);
 });
 
-test('fish is caught by name because the dataset never labels it', () => {
+test('fish is never labelled, so a meat dish cannot be cleared for a fish allergy', () => {
   assert.equal(allowed('Fish Fry', 'nonveg', ['fish']), false);
-  assert.equal(allowed('Butter Chicken', 'nonveg', ['fish']), true);
+  assert.equal(allowed('Idli Sambar', 'nonveg', ['fish']), true, 'veg_type rules fish out');
+  assert.equal(checkDish(find('Butter Chicken'), { diet: 'nonveg', allergens: ['fish'] }).state, 'unverified');
+  assert.equal(checkDish(find('Fish Fry'), { diet: 'nonveg', allergens: ['fish'] }).state, 'incompatible');
 });
 
 test('an allergy the data cannot verify blocks instead of guessing', () => {

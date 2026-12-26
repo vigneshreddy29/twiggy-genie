@@ -1,14 +1,22 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { assertLimits, clearCart, readCart, type Cart } from './cart.ts';
-import { catalogue } from './catalogue.ts';
+import { catalogue, DATA_VERSION } from './catalogue.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
 import { checkDish } from './safety.ts';
 import { eaterOf } from './search.ts';
-import type { User } from './users.ts';
+import { lockUser, type TokenKind, type User } from './users.ts';
 
 export const HIGH_VALUE = 2000;
 const PREVIEW_MINUTES = 10;
+
+/**
+ * How we know the user agreed. For an outside assistant we only have its word: the server cannot see that chat.
+ * The order records which of these it was instead of claiming more than we know.
+ */
+const CONSENT: Record<TokenKind, string> = {
+  genie: 'user_reply_in_genie', session: 'user_button_in_app', mcp: 'reported_by_outside_assistant', eval: 'reported_by_outside_assistant',
+};
 
 /** Seconds after placing. SIM_SCALE=2 makes the simulator twice as slow. */
 const scale = Number(process.env.SIM_SCALE ?? 1);
@@ -30,8 +38,8 @@ export function timeline(placedAt: Date, cancelledAt: Date | null, now = new Dat
 
 /** Everything the user agreed to. If any of it changes, the fingerprint changes and the old yes no longer counts. */
 function fingerprint(user: User, cart: Cart): string {
-  const agreed = [user.id, user.diet, user.allergens, user.address, user.lat, user.lng, cart.limits,
-    cart.restaurant_id, cart.items.map((i) => [i.dish_id, i.quantity, i.price])];
+  const agreed = [user.id, user.diet, user.allergens, user.address, user.lat, user.lng, cart.limits, cart.version, DATA_VERSION,
+    cart.restaurant_id, cart.total, cart.eta_minutes, cart.items.map((i) => [i.dish_id, i.quantity, i.price])];
   return createHash('sha256').update(JSON.stringify(agreed)).digest('hex');
 }
 
@@ -42,7 +50,7 @@ function assertOrderable(user: User, cart: Cart): void {
   if (!restaurant.is_open) throw new AppError('RESTAURANT_CLOSED', `${restaurant.name} is closed and cannot take orders.`);
   if (restaurant.city !== user.city) throw new AppError('OUT_OF_DELIVERY_AREA', `${restaurant.name} cannot deliver to ${user.city}.`);
   for (const item of cart.items) {
-    const verdict = checkDish(catalogue.dish.get(item.dish_id)!, eaterOf(user, cart.limits.avoid_allergens));
+    const verdict = checkDish(catalogue.dish.get(item.dish_id)!, eaterOf(user, cart.limits.avoid_allergens, cart.limits.diet));
     if (!verdict.ok)
       throw new AppError(verdict.blocks[0]!.code, verdict.blocks.map((b) => b.reason).join(' '),
         'Remove it with add_to_cart, mode "set", quantity 0.', { dish_id: item.dish_id });
@@ -51,10 +59,10 @@ function assertOrderable(user: User, cart: Cart): void {
 }
 
 function receipt(user: User, cart: Cart) {
-  const allergens = eaterOf(user, cart.limits.avoid_allergens).allergens;
+  const { allergens, diet } = eaterOf(user, cart.limits.avoid_allergens, cart.limits.diet);
   const checks = [
-    { check: 'allergens', result: 'pass', detail: allergens.length ? `No dish is known to contain: ${allergens.join(', ')}.` : 'No allergies on your profile.' },
-    { check: 'diet', result: 'pass', detail: `Every dish fits a ${user.diet} diet.` },
+    { check: 'allergens', result: 'pass', detail: allergens.length ? `The restaurant's data lists none of: ${allergens.join(', ')}.` : 'You have not told us about any allergy.' },
+    { check: 'diet', result: 'pass', detail: `Every dish is marked as fitting a ${diet} diet.` },
     { check: 'restaurant', result: 'pass', detail: `${cart.restaurant_name} is open and delivers to ${user.city}.` },
     cart.total > user.budget
       ? { check: 'budget', result: 'warning', detail: `₹${cart.total} is above your usual budget of ₹${user.budget}.` }
@@ -65,9 +73,16 @@ function receipt(user: User, cart: Cart) {
   return checks;
 }
 
-export function previewOrder(db: Db, user: User) {
+/** Shown with every preview, because a passed check is not a promise about a real kitchen. */
+const LIMITATIONS = [
+  'Checks use the data restaurants gave us. It does not cover shared kitchens or cross-contact.',
+  'Delivery is simulated.',
+];
+
+export function previewOrder(db: Db, who: User) {
   return db.tx(async (sql) => {
-    const cart = await readCart(sql, user, true);
+    const user = await lockUser(sql, who.id);
+    const cart = await readCart(sql, user);
     assertOrderable(user, cart);
     const id = `cnf_${randomBytes(16).toString('base64url')}`;
     const expires = new Date(Date.now() + PREVIEW_MINUTES * 60_000);
@@ -78,16 +93,17 @@ export function previewOrder(db: Db, user: User) {
       restaurant_id: cart.restaurant_id!, restaurant_name: cart.restaurant_name!,
       items: cart.items, total: cart.total, eta_minutes: cart.eta_minutes!, address: user.address,
       over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
-      safety_receipt: receipt(user, cart),
+      safety_receipt: receipt(user, cart), limitations: LIMITATIONS,
       next_step: 'Show this to the user and wait for a clear yes before calling place_order.',
     };
   });
 }
 
 /** Locking the cart row makes simultaneous calls wait in line, so one confirmation can create only one order. */
-export async function placeOrder(db: Db, user: User, confirmationId: string, acknowledgeHighValue = false) {
+export async function placeOrder(db: Db, who: User, confirmationId: string, acknowledgeHighValue = false, via: TokenKind = 'mcp') {
   const result = await db.tx(async (sql) => {
-    const cart = await readCart(sql, user, true);
+    const user = await lockUser(sql, who.id);
+    const cart = await readCart(sql, user);
     const [preview] = await sql.query<{ fingerprint: string; expires_at: Date; high_value_asked_at: Date | null; order_id: string | null }>(
       'SELECT fingerprint, expires_at, high_value_asked_at, order_id FROM previews WHERE id=$1 AND user_id=$2 FOR UPDATE',
       [confirmationId, user.id]);
@@ -109,9 +125,9 @@ export async function placeOrder(db: Db, user: User, confirmationId: string, ack
 
     const orderId = `ORD_${randomBytes(6).toString('hex')}`;
     await sql.query(
-      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, address, total, eta_minutes, placed_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [orderId, user.id, cart.restaurant_id, cart.restaurant_name, user.address, cart.total, cart.eta_minutes, new Date()]);
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, address, total, eta_minutes, placed_at, confirmation_id, consent)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [orderId, user.id, cart.restaurant_id, cart.restaurant_name, user.address, cart.total, cart.eta_minutes, new Date(), confirmationId, CONSENT[via]]);
     for (const i of cart.items)
       await sql.query('INSERT INTO order_items (order_id, dish_id, name, price, quantity) VALUES ($1,$2,$3,$4,$5)',
         [orderId, i.dish_id, i.name, i.price, i.quantity]);
@@ -120,16 +136,16 @@ export async function placeOrder(db: Db, user: User, confirmationId: string, ack
     return { orderId };
   });
   if (result.ask) throw result.ask;
-  return trackOrder(db, user, result.orderId);
+  return trackOrder(db, who, result.orderId);
 }
 
 interface OrderRow {
   id: string; restaurant_name: string; address: string; total: number; eta_minutes: number;
-  placed_at: Date; cancelled_at: Date | null;
+  placed_at: Date; cancelled_at: Date | null; consent: string | null;
 }
 async function readOrder(sql: Sql, user: User, orderId: string | undefined, lock = false): Promise<OrderRow> {
   const [row] = await sql.query<OrderRow>(
-    `SELECT id, restaurant_name, address, total, eta_minutes, placed_at, cancelled_at FROM orders
+    `SELECT id, restaurant_name, address, total, eta_minutes, placed_at, cancelled_at, consent FROM orders
      WHERE user_id=$1 AND ($2::text IS NULL OR id=$2) ORDER BY placed_at DESC LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
     [user.id, orderId ?? null]);
   if (!row) throw new AppError('ORDER_NOT_FOUND', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.');
@@ -144,7 +160,7 @@ export async function trackOrder(db: Db, user: User, orderId?: string) {
   const history = timeline(row.placed_at, row.cancelled_at);
   return {
     order_id: row.id, status: history.at(-1)!.status, restaurant_name: row.restaurant_name, address: row.address,
-    items, total: row.total, eta_minutes: row.eta_minutes, history,
+    items, total: row.total, eta_minutes: row.eta_minutes, history, consent: row.consent ?? 'not_recorded',
   };
 }
 
@@ -157,4 +173,10 @@ export async function cancelOrder(db: Db, user: User, orderId: string) {
     await sql.query('UPDATE orders SET cancelled_at=$2 WHERE id=$1', [orderId, new Date()]);
   });
   return trackOrder(db, user, orderId);
+}
+
+/** After a lost reply: did this confirmation become an order? */
+export async function orderFrom(db: Db, user: User, confirmationId: string) {
+  const [row] = await db.query<{ id: string }>('SELECT id FROM orders WHERE confirmation_id=$1 AND user_id=$2', [confirmationId, user.id]);
+  return row && trackOrder(db, user, row.id);
 }

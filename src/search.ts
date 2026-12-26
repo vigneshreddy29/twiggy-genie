@@ -1,6 +1,6 @@
 import { catalogue, cleanDescription, type Dish, type Restaurant } from './catalogue.ts';
 import { AppError } from './errors.ts';
-import { checkDish, normaliseAllergens, type BlockCode, type Eater } from './safety.ts';
+import { checkDish, normaliseAllergens, stricter, type BlockCode, type Diet, type Eater } from './safety.ts';
 import { matches as fits, understand, words, type Understood } from './query.ts';
 import type { User } from './users.ts';
 
@@ -23,8 +23,8 @@ export const showDish = (d: Dish) => ({
   spice_level: d.spice_level, allergens: d.allergens, prep_minutes: d.prep_minutes, rating: d.rating,
 });
 
-export const eaterOf = (user: User, extra: string[] = []): Eater =>
-  ({ diet: user.diet, allergens: normaliseAllergens([...user.allergens, ...extra]) });
+export const eaterOf = (user: User, extra: string[] = [], diet?: Diet | null): Eater =>
+  ({ diet: stricter(user.diet, diet), allergens: normaliseAllergens([...user.allergens, ...extra]) });
 
 interface Match { restaurant: Restaurant; dish: Dish; eta: number }
 
@@ -79,20 +79,22 @@ function closestOptions(user: User, f: Filters, query: Understood, eater: Eater)
 }
 
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
-export function searchRestaurants(user: User, f: Filters) {
+export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const query = understand(f.query ?? '');
-  const eater = eaterOf(user, f.avoid_allergens);
+  if ((f.min_spice ?? (query.spicy ? 3 : 0)) > (f.max_spice ?? (query.mild ? 1 : 5)))
+    throw new AppError('CONTRADICTORY_FILTERS', 'The lowest spice level asked for is above the highest.', 'Ask the user whether they want spicy or mild.');
+  const eater = eaterOf(user, f.avoid_allergens, diet);
   const { matches, closed, blocked } = scan(user, f, query, eater);
 
   const found = [...Map.groupBy(matches, (m) => m.restaurant)].map(([r, group]) => {
-    group.sort((a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price);
+    group.sort((a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price || (a.dish.id < b.dish.id ? -1 : 1));
     return {
       restaurant_id: r.id, name: r.name, cuisine: r.cuisine, description: cleanDescription(r).text,
       rating: r.rating, open_hours: r.open_hours, travel_minutes: travelMinutes(r, user),
       eta_minutes: Math.min(...group.map((m) => m.eta)), match_count: group.length,
       dishes: group.slice(0, 5).map((m) => ({ ...showDish(m.dish), eta_minutes: m.eta })),
     };
-  }).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
+  }).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes || (a.restaurant_id < b.restaurant_id ? -1 : 1));
 
   const local = catalogue.restaurants.filter((r) => r.city === user.city);
   const similar = found.length ? [] : local
@@ -109,17 +111,17 @@ export function searchRestaurants(user: User, f: Filters) {
   };
 }
 
-export function getMenu(user: User, restaurantId: string, avoid: string[] = []) {
+export function getMenu(user: User, restaurantId: string, avoid: string[] = [], diet?: Diet | null) {
   const r = catalogue.restaurant.get(restaurantId);
   if (!r) throw new AppError('RESTAURANT_NOT_FOUND', `There is no restaurant ${restaurantId}.`, 'Use search_restaurants to find a valid restaurant_id.');
-  const eater = eaterOf(user, avoid);
+  const eater = eaterOf(user, avoid, diet);
   const travel = travelMinutes(r, user);
   return {
     restaurant_id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, description: cleanDescription(r).text,
     rating: r.rating, is_open: r.is_open, open_hours: r.open_hours, delivers_to_you: r.city === user.city,
     dishes: (catalogue.menu.get(r.id) ?? []).map((d) => {
       const verdict = checkDish(d, eater);
-      return { ...showDish(d), eta_minutes: d.prep_minutes + travel, can_order: verdict.ok, why_not: verdict.blocks.map((b) => b.reason) };
+      return { ...showDish(d), eta_minutes: d.prep_minutes + travel, can_order: verdict.ok, compatibility: verdict.state, why_not: verdict.blocks.map((b) => b.reason) };
     }),
   };
 }
