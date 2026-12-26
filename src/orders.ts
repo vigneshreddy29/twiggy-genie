@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { assertLimits, clearCart, readCart, type Cart } from './cart.ts';
+import { assertLimits, clearCart, readCart, servings, type Cart } from './cart.ts';
 import { catalogue, DATA_VERSION } from './catalogue.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
@@ -39,7 +39,7 @@ export function timeline(placedAt: Date, cancelledAt: Date | null, now = new Dat
 /** Everything the user agreed to. If any of it changes, the fingerprint changes and the old yes no longer counts. */
 function fingerprint(user: User, cart: Cart): string {
   const agreed = [user.id, user.diet, user.allergens, user.address, user.lat, user.lng, cart.limits, cart.version, DATA_VERSION,
-    cart.restaurant_id, cart.total, cart.eta_minutes, cart.items.map((i) => [i.dish_id, i.quantity, i.price])];
+    cart.restaurant_id, cart.total, cart.eta_minutes, cart.items.map((i) => [i.dish_id, i.quantity, i.price]), cart.group];
   return createHash('sha256').update(JSON.stringify(agreed)).digest('hex');
 }
 
@@ -49,8 +49,13 @@ function assertOrderable(user: User, cart: Cart): void {
   const restaurant = catalogue.restaurant.get(cart.restaurant_id!)!;
   if (!restaurant.is_open) throw new AppError('RESTAURANT_CLOSED', `${restaurant.name} is closed and cannot take orders.`);
   if (restaurant.city !== user.city) throw new AppError('OUT_OF_DELIVERY_AREA', `${restaurant.name} cannot deliver to ${user.city}.`);
-  for (const item of cart.items) {
-    const verdict = checkDish(catalogue.dish.get(item.dish_id)!, eaterOf(user, cart.limits.avoid_allergens, cart.limits.diet));
+  if (cart.group && !cart.group.up_to_date)
+    throw new AppError('GROUP_CHANGED', 'Someone joined, left or changed their entry after this proposal was made.', 'The host should ask for a new proposal and review it.');
+  if (cart.group && cart.total > cart.group.budget) throw new AppError('GROUP_BUDGET_EXCEEDED', `₹${cart.total} is above the group budget of ₹${cart.group.budget}.`);
+  for (const item of servings(cart)) {
+    const verdict = checkDish(catalogue.dish.get(item.dish_id)!, item.eater);
+    if (!verdict.ok && item.for_whom !== null)
+      throw new AppError(verdict.blocks[0]!.code, `${catalogue.dish.get(item.dish_id)!.name} does not fit the rules given by ${item.for_whom}.`, 'Ask for a new proposal.');
     if (!verdict.ok)
       throw new AppError(verdict.blocks[0]!.code, verdict.blocks.map((b) => b.reason).join(' '),
         'Remove it with add_to_cart, mode "set", quantity 0.', { dish_id: item.dish_id });
@@ -61,8 +66,9 @@ function assertOrderable(user: User, cart: Cart): void {
 function receipt(user: User, cart: Cart) {
   const { allergens, diet } = eaterOf(user, cart.limits.avoid_allergens, cart.limits.diet);
   const checks = [
+    ...(cart.group ? [{ check: 'group', result: 'pass', detail: `Each person's dish matches the diet and allergies they gave. ₹${cart.total} is within the group budget of ₹${cart.group.budget}.` }] : [
     { check: 'allergens', result: 'pass', detail: allergens.length ? `The restaurant's data lists none of: ${allergens.join(', ')}.` : 'You have not told us about any allergy.' },
-    { check: 'diet', result: 'pass', detail: `Every dish is marked as fitting a ${diet} diet.` },
+    { check: 'diet', result: 'pass', detail: `Every dish is marked as fitting a ${diet} diet.` }]),
     { check: 'restaurant', result: 'pass', detail: `${cart.restaurant_name} is open and delivers to ${user.city}.` },
     cart.total > user.budget
       ? { check: 'budget', result: 'warning', detail: `₹${cart.total} is above your usual budget of ₹${user.budget}.` }
@@ -86,7 +92,7 @@ export const previewOrder = (db: Db, who: User) => traced(db, who, 'preview_orde
       confirmation_id: id, receipt_id: receiptId, expires_at: expires.toISOString(),
       restaurant_id: cart.restaurant_id!, restaurant_name: cart.restaurant_name!,
       items: cart.items, total: cart.total, eta_minutes: cart.eta_minutes!, address: user.address,
-      over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
+      group: cart.group, over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
       safety_receipt: receipt(user, cart), limitations: LIMITATIONS,
       next_step: 'Show this to the user and wait for a clear yes before calling place_order.',
     };
@@ -121,9 +127,14 @@ async function commitOrder(db: Db, who: User, confirmationId: string, acknowledg
 
     const orderId = `ORD_${randomBytes(6).toString('hex')}`;
     await sql.query(
-      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, address, total, eta_minutes, placed_at, confirmation_id, consent)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [orderId, user.id, cart.restaurant_id, cart.restaurant_name, user.address, cart.total, cart.eta_minutes, new Date(), confirmationId, CONSENT[via]]);
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, address, total, eta_minutes, placed_at, confirmation_id, consent, assignments)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
+      [orderId, user.id, cart.restaurant_id, cart.restaurant_name, user.address, cart.total, cart.eta_minutes, new Date(), confirmationId, CONSENT[via], cart.group && JSON.stringify(cart.group.assignments)]);
+    if (cart.group) {
+      // Fails if anyone edited the group in this very moment, which undoes the order.
+      const closed = await sql.query(`UPDATE groups SET state='ordered' WHERE id=$1 AND version=$2 AND state='open' RETURNING id`, [cart.group.group_id, cart.group.version]);
+      if (!closed.length) throw new AppError('GROUP_CHANGED', 'Someone changed the group just now.', 'Ask for a new proposal and review it.');
+    }
     for (const i of cart.items)
       await sql.query('INSERT INTO order_items (order_id, dish_id, name, price, quantity) VALUES ($1,$2,$3,$4,$5)',
         [orderId, i.dish_id, i.name, i.price, i.quantity]);
@@ -139,11 +150,11 @@ async function commitOrder(db: Db, who: User, confirmationId: string, acknowledg
 
 interface OrderRow {
   id: string; restaurant_name: string; address: string; total: number; eta_minutes: number;
-  placed_at: Date; cancelled_at: Date | null; consent: string | null;
+  placed_at: Date; cancelled_at: Date | null; consent: string | null; assignments: NonNullable<Cart['group']>['assignments'] | null;
 }
 async function readOrder(sql: Sql, user: User, orderId: string | undefined, lock = false): Promise<OrderRow> {
   const [row] = await sql.query<OrderRow>(
-    `SELECT id, restaurant_name, address, total, eta_minutes, placed_at, cancelled_at, consent FROM orders
+    `SELECT id, restaurant_name, address, total, eta_minutes, placed_at, cancelled_at, consent, assignments FROM orders
      WHERE user_id=$1 AND ($2::text IS NULL OR id=$2) ORDER BY placed_at DESC LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
     [user.id, orderId ?? null]);
   if (!row) throw new AppError('ORDER_NOT_FOUND', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.');
@@ -160,7 +171,7 @@ export async function trackOrder(db: Db, user: User, orderId?: string) {
   const history = timeline(row.placed_at, row.cancelled_at);
   return {
     order_id: row.id, status: history.at(-1)!.status, restaurant_name: row.restaurant_name, address: row.address,
-    items, total: row.total, eta_minutes: row.eta_minutes, history, consent: row.consent ?? 'not_recorded', receipt_id: receipt?.id ?? null,
+    items, total: row.total, eta_minutes: row.eta_minutes, history, consent: row.consent ?? 'not_recorded', receipt_id: receipt?.id ?? null, assignments: row.assignments,
   };
 }
 

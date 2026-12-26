@@ -13,11 +13,13 @@ import type { Model } from './llm.ts';
 import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
 import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
 import { listReceipts } from './receipts.ts';
+import { MAX_QUANTITY_EACH } from './allocate.ts';
+import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember } from './groups.ts';
 import { getMenu } from './search.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
-  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404,
+  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404, GROUP_NOT_FOUND: 404, MEMBER_NOT_FOUND: 404,
   INVALID_DIET: 400, INVALID_CITY: 400, INVALID_INPUT: 400, TOO_MANY_REQUESTS: 429,
 };
 
@@ -27,6 +29,11 @@ const profileShape = z.object({
   lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
 });
 const loginShape = z.object({ email: z.email().max(200), password: z.string().min(8).max(200) });
+
+const taste = z.enum(['spicy', 'mild']).nullable().optional();
+const portions = z.number().int().min(1).max(MAX_QUANTITY_EACH).optional();
+const groupShape = z.object({ budget: z.number().int().positive().max(20_000), max_eta_minutes: z.number().int().positive().max(300).nullable().optional(), shared_dish: z.boolean().optional() });
+const memberShape = z.object({ name: z.string().trim().min(1).max(40), diet: z.string().max(20), allergens: z.array(z.string().max(40)).max(20).optional(), prefers: taste, quantity: portions });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
@@ -100,6 +107,13 @@ export function createApp(db: Db, model?: Model) {
   });
 
   // --- Everything below needs a logged-in user ---
+  // --- For people with a group link. No account: the link opens the group, and a private key opens only your own entry. ---
+  const memberKey = (req: Request) => req.get('x-member-key') ?? '';
+  app.get('/api/join/:code', limiter(200), async (req, res) => { res.json(await peek(db, String(req.params.code))); });
+  app.post('/api/join/:code', limiter(200), async (req, res) => { res.json(await join(db, String(req.params.code), parse(memberShape, req.body))); });
+  app.put('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), parse(memberShape, req.body))); });
+  app.delete('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), null)); });
+
   const api = express.Router();
   api.use(async (req, res, next) => {
     const token = cookieToken(req) ?? /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -193,6 +207,18 @@ export function createApp(db: Db, model?: Model) {
     }
   });
 
+  // --- Group orders. Only the person signed in can run one; an assistant cannot create a group or speak for its members. ---
+  api.post('/groups', personOnly, limiter(20), async (req, res) => { res.json(await createGroup(db, me(res), parse(groupShape, req.body))); });
+  api.get('/groups/:id', personOnly, async (req, res) => { res.json(await readGroup(db, me(res), String(req.params.id))); });
+  api.patch('/groups/:id', personOnly, async (req, res) => {
+    const change = parse(groupShape.partial().extend({ close: z.boolean().optional(), host: z.object({ prefers: taste, quantity: portions }).optional() }), req.body);
+    res.json(await changeGroup(db, me(res), String(req.params.id), change));
+  });
+  api.delete('/groups/:id/members/:member', personOnly, async (req, res) => { res.json(await removeMember(db, me(res), String(req.params.id), String(req.params.member))); });
+  api.post('/groups/:id/propose', personOnly, limiter(30), async (req, res) => {
+    const { start_new_cart } = parse(z.object({ start_new_cart: z.boolean().optional() }), req.body ?? {});
+    res.json(await propose(db, me(res), String(req.params.id), start_new_cart));
+  });
   // Only the owner's own receipts. Someone else's id looks the same as one that does not exist.
   api.get('/receipts', async (_req, res) => { res.json(await listReceipts(db, me(res))); });
   api.get('/receipts/:id', async (req, res) => { res.json(await getReceipt(db, me(res), req.params.id)); });

@@ -117,7 +117,41 @@ ALTER TABLE orders ADD COLUMN consent text;`,
 );
 CREATE INDEX receipts_by_user ON receipts (user_id, created_at DESC);
 CREATE INDEX receipts_by_order ON receipts (order_id) WHERE order_id IS NOT NULL;
-ALTER TABLE previews ADD COLUMN receipt_id text;`];
+ALTER TABLE previews ADD COLUMN receipt_id text;`,
+`CREATE TABLE groups (
+  id text PRIMARY KEY,
+  host_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code text NOT NULL UNIQUE,
+  budget integer NOT NULL CHECK (budget > 0),
+  max_eta_minutes integer,
+  shared_dish boolean NOT NULL DEFAULT false,
+  state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','ordered','closed')),
+  version integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE group_members (
+  id text PRIMARY KEY,
+  group_id text NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  diet text,
+  allergens jsonb NOT NULL DEFAULT '[]',
+  prefers text CHECK (prefers IN ('spicy','mild')),
+  quantity integer NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 3),
+  is_host boolean NOT NULL DEFAULT false,
+  key_hash text,
+  joined_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CHECK (is_host OR diet IS NOT NULL)
+);
+CREATE INDEX members_by_group ON group_members (group_id);
+ALTER TABLE carts ADD COLUMN group_id text REFERENCES groups(id) ON DELETE SET NULL, ADD COLUMN group_version integer;
+CREATE TABLE cart_assignments (
+  user_id uuid NOT NULL REFERENCES carts(user_id) ON DELETE CASCADE,
+  member_id text,
+  dish_id text NOT NULL,
+  quantity integer NOT NULL
+);
+CREATE INDEX assignments_by_cart ON cart_assignments (user_id);
+ALTER TABLE orders ADD COLUMN assignments jsonb;`];
 
 async function migrate(sql: Script): Promise<void> {
   await sql.query('CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');

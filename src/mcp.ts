@@ -18,6 +18,10 @@ const dish = z.object({
 const timedDish = dish.extend({ eta_minutes: z.number() });
 const placedDish = timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() });
 const cartItem = dish.extend({ quantity: z.number(), line_total: z.number() });
+const assignments = z.array(z.object({ name: z.string(), shared: z.boolean(), dish_id: z.string(), dish_name: z.string(), quantity: z.number() }));
+const groupPart = z.object({
+  group_id: z.string(), budget: z.number(), max_eta_minutes: z.number().nullable(), version: z.number(), up_to_date: z.boolean(), assignments,
+}).nullable().describe('Who gets which dish, when this is a group order made in the app');
 const cartOut = z.object({
   restaurant_id: z.string().nullable(), restaurant_name: z.string().nullable(), items: z.array(cartItem),
   total: z.number(), eta_minutes: z.number().nullable(),
@@ -25,7 +29,7 @@ const cartOut = z.object({
     avoid_allergens: z.array(z.string()), diet: z.string().nullable(), max_total: z.number().nullable(),
     max_eta_minutes: z.number().nullable(), version: z.number(),
   }).describe('What the user said in this conversation, remembered by the server. Profile rules apply as well'),
-  version: z.number(),
+  version: z.number(), group: groupPart,
 });
 const status = z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']);
 const orderOut = z.object({
@@ -34,6 +38,7 @@ const orderOut = z.object({
   total: z.number(), eta_minutes: z.number(), history: z.array(z.object({ status, at: z.string() })),
   consent: z.string().describe('How the server learned that the user agreed'),
   receipt_id: z.string().nullable().describe('The server\'s record of what was checked'),
+  assignments: assignments.nullable(),
 });
 const allergens = z.array(z.string().max(40)).max(20)
   .describe('Extra allergens the user mentioned, for example ["peanut"]. Profile allergens always apply without this.');
@@ -156,7 +161,7 @@ export function buildMcpServer(db: Db, user: User, kind: TokenKind): McpServer {
     inputSchema: z.object({}),
     outputSchema: z.object({
       confirmation_id: z.string(), receipt_id: z.string(), expires_at: z.string(), restaurant_id: z.string(), restaurant_name: z.string(),
-      items: z.array(cartItem), total: z.number(), eta_minutes: z.number(), address: z.string(),
+      items: z.array(cartItem), total: z.number(), eta_minutes: z.number(), address: z.string(), group: groupPart,
       over_budget: z.boolean(), needs_second_confirmation: z.boolean(),
       safety_receipt: z.array(z.object({ check: z.string(), result: z.string(), detail: z.string() })), limitations: z.array(z.string()), next_step: z.string(),
     }),

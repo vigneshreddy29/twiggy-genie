@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Cart } from './cart.ts';
-import { readCart } from './cart.ts';
+import { readCart, servings } from './cart.ts';
 import { catalogue, DATA_VERSION } from './catalogue.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
 import { checkDish, RULES_VERSION, type Compatibility, type Eater } from './safety.ts';
-import { eaterOf } from './search.ts';
 import { lockUser, type User } from './users.ts';
 
 /**
@@ -28,7 +27,6 @@ const KEEP_REJECTED = 50;
 /** Every rule against every dish, with the data field that decided it. */
 export function evaluate(user: User, cart: Cart): Rule[] {
   if (!cart.items.length) return [];
-  const eater = eaterOf(user, cart.limits.avoid_allergens, cart.limits.diet);
   const restaurant = catalogue.restaurant.get(cart.restaurant_id!)!;
   const ask = (rule: string, dishId: string, who: Eater, pass: string, source: string): Rule => {
     const { state, blocks } = checkDish(catalogue.dish.get(dishId)!, who);
@@ -39,10 +37,24 @@ export function evaluate(user: User, cart: Cart): Rule[] {
     ({ rule, subject: 'cart', state: ok ? 'compatible' : 'incompatible', code: ok ? null : code, source, detail });
   const { max_total, max_eta_minutes } = cart.limits;
   return [
-    ...cart.items.flatMap((i) => [
-      ask(`diet:${eater.diet}`, i.dish_id, { diet: eater.diet, allergens: [] }, `${i.name} is marked as fitting a ${eater.diet} diet.`, 'dish.veg_type, dish.jain_friendly'),
-      ...eater.allergens.map((a) => ask(`allergen:${a}`, i.dish_id, { diet: 'nonveg', allergens: [a] }, `The data for ${i.name} does not list ${a}.`, 'dish.allergens, dish.name')),
-    ]),
+    ...servings(cart).flatMap(({ dish_id, for_whom, eater }) => {
+      const name = catalogue.dish.get(dish_id)!.name;
+      if (for_whom !== null) {
+        // The host reads this receipt, so it says that a person's rules were met without saying what they are.
+        const { state, blocks } = checkDish(catalogue.dish.get(dish_id)!, eater);
+        return [{ rule: 'person_rules', subject: dish_id, state, code: blocks[0]?.code ?? null, source: 'dish.veg_type, dish.jain_friendly, dish.allergens, dish.name',
+          detail: `${name} ${blocks.length ? 'does not fit' : 'matches'} the diet and allergies given by ${for_whom === 'Everyone' ? 'everyone' : for_whom}.` }];
+      }
+      return [
+        ask(`diet:${eater.diet}`, dish_id, { diet: eater.diet, allergens: [] }, `${name} is marked as fitting a ${eater.diet} diet.`, 'dish.veg_type, dish.jain_friendly'),
+        ...eater.allergens.map((a) => ask(`allergen:${a}`, dish_id, { diet: 'nonveg', allergens: [a] }, `The data for ${name} does not list ${a}.`, 'dish.allergens, dish.name')),
+      ];
+    }),
+    ...(cart.group ? [
+      limit('group_up_to_date', cart.group.up_to_date, 'GROUP_CHANGED', 'group.version', cart.group.up_to_date ? 'Nobody has changed their entry since this proposal.' : 'Someone changed the group after this proposal.'),
+      limit('group_budget', cart.total <= cart.group.budget, 'GROUP_BUDGET_EXCEEDED', 'set by the host', `₹${cart.total} against the group budget of ₹${cart.group.budget}.`),
+      ...(cart.group.max_eta_minutes === null ? [] : [limit('group_time', cart.eta_minutes! <= cart.group.max_eta_minutes, 'GROUP_ETA_LIMIT', 'set by the host', `${cart.eta_minutes} minutes against the group limit of ${cart.group.max_eta_minutes}.`)]),
+    ] : []),
     limit('restaurant_open', restaurant.is_open, 'RESTAURANT_CLOSED', 'restaurant.is_open', `${restaurant.name} is ${restaurant.is_open ? 'open' : 'closed'}.`),
     limit('delivery_area', restaurant.city === user.city, 'OUT_OF_DELIVERY_AREA', 'restaurant.city', `${restaurant.name} is in ${restaurant.city}; delivery is to ${user.city}.`),
     ...(max_total === null ? [] : [limit('spending_limit', cart.total <= max_total, 'OVER_SPENDING_LIMIT', 'stated by the user', `₹${cart.total} against the stated limit of ₹${max_total}.`)]),
@@ -67,6 +79,7 @@ const snapshot = (user: User, cart: Cart) => ({
     items: cart.items.map((i) => ({ dish_id: i.dish_id, name: i.name, quantity: i.quantity })),
     profile: { diet: user.diet, allergens: user.allergens, usual_budget: user.budget },
     stated_now: { avoid_allergens: cart.limits.avoid_allergens, diet: cart.limits.diet, max_total: cart.limits.max_total, max_eta_minutes: cart.limits.max_eta_minutes },
+    ...(cart.group && { group: { group_id: cart.group.group_id, version: cart.group.version, assignments: cart.group.assignments } }),
   },
   commercial: {
     currency: 'INR', lines: cart.items.map((i) => ({ dish_id: i.dish_id, price: i.price, quantity: i.quantity, line_total: i.line_total })), total: cart.total,
