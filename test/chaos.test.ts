@@ -1,0 +1,86 @@
+// Random users make random moves. The rules below must hold after every single one.
+// The seed is printed, so any failure can be replayed: CHAOS_SEED=123 npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { changeCart, readCart } from '../src/cart.ts';
+import { catalogue } from '../src/catalogue.ts';
+import { openDb } from '../src/db.ts';
+import { AppError } from '../src/errors.ts';
+import { cancelOrder, HIGH_VALUE, placeOrder, previewOrder } from '../src/orders.ts';
+import { LABELLED } from '../src/safety.ts';
+import { createUser, updateProfile, type User } from '../src/users.ts';
+
+test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
+  const seed = Number(process.env.CHAOS_SEED ?? Date.now() % 1_000_000);
+  t.diagnostic(`seed ${seed}`);
+  let state = seed;
+  const random = () => { state = (state * 1664525 + 1013904223) % 4294967296; return state / 4294967296; };
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+
+  const db = await openDb('');
+  const cities = [...new Set(catalogue.restaurants.map((r) => r.city))];
+  const profile = (city = pick(cities)) => ({
+    city, diet: pick(['veg', 'jain', 'eggetarian', 'nonveg']), budget: 500,
+    allergens: LABELLED.filter(() => random() < 0.2),
+  });
+  type Player = { user: User; said: Set<string>; preview?: { id: string; cart: string; total: number; asked: boolean } };
+  const players: Player[] = [];
+  for (let i = 0; i < 12; i++) players.push({ user: await createUser(db, profile()), said: new Set() });
+  const ids: string[] = [];
+  const count = { orders: 0, refused: 0, large: 0 };
+
+  for (let move = 0; move < 1500; move++) {
+    const p = pick(players);
+    const roll = random();
+    try {
+      if (roll < 0.5) {
+        const local = catalogue.dishes.filter((d) => catalogue.restaurant.get(d.restaurant_id)!.city === p.user.city);
+        const dish = random() < 0.1 ? pick(catalogue.dishes) : pick(local);
+        const say = random() < 0.1 ? [pick(LABELLED)] : [];
+        say.forEach((a) => p.said.add(a));
+        await changeCart(db, p.user, { dish_id: dish.id, quantity: pick([1, 1, 2, 8]), start_new_cart: random() < 0.7, avoid_allergens: say });
+      } else if (roll < 0.72) {
+        const preview = await previewOrder(db, p.user);
+        p.preview = { id: preview.confirmation_id, cart: JSON.stringify(preview.items), total: preview.total, asked: false };
+        ids.push(preview.confirmation_id);
+      } else if (roll < 0.94) {
+        const own = random() < 0.8 && p.preview;
+        const id = own ? p.preview!.id : pick([...ids, 'cnf_fake']);
+        const cart = await readCart(db, p.user);
+        const acknowledge = random() < 0.5;
+        try {
+          const order = await placeOrder(db, p.user, id, acknowledge);
+          count.orders++;
+          assert.equal(id, p.preview?.id, 'only the latest matching preview can order');
+          assert.equal(JSON.stringify(cart.items), p.preview!.cart, 'the order is exactly what was previewed');
+          assert.equal(order.total, order.items.reduce((sum, i) => sum + i.price * i.quantity, 0));
+          if (order.total > HIGH_VALUE) { count.large++; assert.ok(p.preview!.asked && acknowledge, 'large orders are asked twice'); }
+          for (const item of order.items) {
+            // Checked against the raw dataset, not our own safety code, so a bug there cannot hide itself.
+            const raw = catalogue.dish.get(item.dish_id)!;
+            const r = catalogue.restaurant.get(raw.restaurant_id)!;
+            for (const a of [...p.user.allergens, ...p.said]) assert.ok(!raw.allergens.includes(a), `${raw.name} has ${a}`);
+            if (p.user.diet !== 'nonveg') assert.notEqual(raw.veg_type, 'nonveg');
+            if (p.user.diet === 'veg' || p.user.diet === 'jain') assert.equal(raw.veg_type, 'veg');
+            if (p.user.diet === 'jain') assert.ok(raw.jain_friendly);
+            assert.ok(r.is_open && r.city === p.user.city);
+          }
+          p.said.clear();
+          p.preview = undefined;
+          if (random() < 0.3) assert.equal((await cancelOrder(db, p.user, order.order_id)).status, 'CANCELLED');
+        } catch (error) {
+          if (error instanceof AppError && error.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED' && id === p.preview?.id) p.preview.asked = true;
+          throw error;
+        }
+      } else {
+        p.user = await updateProfile(db, p.user.id, profile(random() < 0.8 ? p.user.city : undefined));
+      }
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error; // Only planned refusals are acceptable.
+      count.refused++;
+    }
+  }
+  t.diagnostic(`${count.orders} orders (${count.large} large), ${count.refused} refusals`);
+  assert.ok(count.orders > 20 && count.refused > 100, 'the test really exercised both paths');
+  await db.close();
+});

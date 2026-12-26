@@ -1,6 +1,7 @@
 import { catalogue, cleanDescription, type Dish, type Restaurant } from './catalogue.ts';
 import { AppError } from './errors.ts';
 import { checkDish, normaliseAllergens, type BlockCode, type Eater } from './safety.ts';
+import { matches as fits, understand, words, type Understood } from './query.ts';
 import type { User } from './users.ts';
 
 export interface Filters {
@@ -17,14 +18,6 @@ export function travelMinutes(from: { lat: number; lng: number }, to: { lat: num
   return Math.ceil((2 * 6371 * Math.asin(Math.sqrt(h)) / RIDER_KMH) * 60);
 }
 
-const words = (text: string) =>
-  text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
-
-function matches(query: string[], dish: Dish, r: Restaurant): boolean {
-  const target = new Set(words(`${dish.name} ${r.name} ${r.cuisine}`));
-  return query.every((w) => target.has(w));
-}
-
 export const showDish = (d: Dish) => ({
   dish_id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, jain_friendly: d.jain_friendly,
   spice_level: d.spice_level, allergens: d.allergens, prep_minutes: d.prep_minutes, rating: d.rating,
@@ -33,53 +26,93 @@ export const showDish = (d: Dish) => ({
 export const eaterOf = (user: User, extra: string[] = []): Eater =>
   ({ diet: user.diet, allergens: normaliseAllergens([...user.allergens, ...extra]) });
 
-/** Only returns dishes this user can eat. Also counts what was blocked, so an agent can explain an empty result. */
-export function searchRestaurants(user: User, f: Filters) {
-  const query = words(f.query ?? '');
-  const eater = eaterOf(user, f.avoid_allergens);
+interface Match { restaurant: Restaurant; dish: Dish; eta: number }
+
+/** One pass over the user's city. Unsafe and closed matches are counted, never returned. */
+function scan(user: User, f: Filters, query: Understood, eater: Eater) {
+  const matches: Match[] = [];
+  const closed = new Set<string>();
   const blocked: Record<BlockCode, number> = { ALLERGEN_BLOCKED: 0, ALLERGEN_UNVERIFIABLE: 0, DIET_BLOCKED: 0 };
   let example: string | undefined;
-  const closed = new Set<string>();
-  const found = [];
+  const minSpice = f.min_spice ?? (query.spicy ? 3 : 0);
+  const maxSpice = f.max_spice ?? (query.mild ? 1 : 5);
 
   for (const r of catalogue.restaurants) {
     if (r.city !== user.city || r.rating < (f.min_rating ?? 0)) continue;
     if (f.cuisine && words(r.cuisine).join(' ') !== words(f.cuisine).join(' ')) continue;
     const travel = travelMinutes(r, user);
-    const dishes = (catalogue.menu.get(r.id) ?? []).filter((d) => {
-      const wanted = matches(query, d, r) &&
-        (!f.veg_only || d.veg_type === 'veg') &&
-        d.price <= (f.max_price ?? Infinity) &&
-        d.spice_level >= (f.min_spice ?? 0) && d.spice_level <= (f.max_spice ?? 5) &&
-        d.prep_minutes + travel <= (f.max_eta_minutes ?? Infinity);
-      if (!wanted) return false;
-      if (!r.is_open) { closed.add(r.name); return false; }
-      const verdict = checkDish(d, eater);
-      if (!verdict.ok) { blocked[verdict.blocks[0]!.code]++; example ??= verdict.blocks[0]!.reason; }
-      return verdict.ok;
-    });
-    if (!dishes.length) continue;
-    dishes.sort((a, b) => b.rating - a.rating || a.price - b.price);
-    found.push({
-      restaurant_id: r.id, name: r.name, cuisine: r.cuisine, description: cleanDescription(r).text,
-      rating: r.rating, open_hours: r.open_hours, travel_minutes: travel,
-      eta_minutes: Math.min(...dishes.map((d) => d.prep_minutes)) + travel,
-      match_count: dishes.length,
-      dishes: dishes.slice(0, 5).map((d) => ({ ...showDish(d), eta_minutes: d.prep_minutes + travel })),
-    });
+    for (const dish of catalogue.menu.get(r.id) ?? []) {
+      const eta = dish.prep_minutes + travel;
+      const wanted = fits(query, dish, r) &&
+        (!(f.veg_only || query.veg) || dish.veg_type === 'veg') && (!query.jain || dish.jain_friendly) &&
+        dish.price <= (f.max_price ?? Infinity) && dish.spice_level >= minSpice && dish.spice_level <= maxSpice &&
+        eta <= (f.max_eta_minutes ?? Infinity);
+      if (!wanted) continue;
+      if (!r.is_open) { closed.add(r.name); continue; }
+      const verdict = checkDish(dish, eater);
+      if (verdict.ok) matches.push({ restaurant: r, dish, eta });
+      else { blocked[verdict.blocks[0]!.code]++; example ??= verdict.blocks[0]!.reason; }
+    }
   }
-  found.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
+  return { matches, closed: [...closed], blocked: { ...blocked, ...(example && { example }) } };
+}
+
+const LOOSEN = {
+  max_price: (m: Match[]) => Math.min(...m.map((x) => x.dish.price)),
+  max_eta_minutes: (m: Match[]) => Math.min(...m.map((x) => x.eta)),
+  min_spice: (m: Match[]) => Math.max(...m.map((x) => x.dish.spice_level)),
+  max_spice: (m: Match[]) => Math.min(...m.map((x) => x.dish.spice_level)),
+  min_rating: (m: Match[]) => Math.max(...m.map((x) => x.restaurant.rating)),
+  cuisine: (m: Match[]) => [...new Set(m.map((x) => x.restaurant.cuisine))].sort().join(', '),
+};
+
+/** When nothing fits: which single limit, changed as little as possible, would give a result? Never diet or allergy. */
+function closestOptions(user: User, f: Filters, query: Understood, eater: Eater) {
+  const active: Filters = { ...f, ...(query.spicy && f.min_spice === undefined && { min_spice: 3 }), ...(query.mild && f.max_spice === undefined && { max_spice: 1 }) };
+  const relaxed = { ...query, spicy: false, mild: false };
+  return (Object.keys(LOOSEN) as (keyof typeof LOOSEN)[]).flatMap((change) => {
+    if (active[change] === undefined) return [];
+    const { matches } = scan(user, { ...active, [change]: undefined }, relaxed, eater);
+    if (!matches.length) return [];
+    return [{ change, from: String(active[change]), to: String(LOOSEN[change](matches)) }];
+  });
+}
+
+/** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
+export function searchRestaurants(user: User, f: Filters) {
+  const query = understand(f.query ?? '');
+  const eater = eaterOf(user, f.avoid_allergens);
+  const { matches, closed, blocked } = scan(user, f, query, eater);
+
+  const found = [...Map.groupBy(matches, (m) => m.restaurant)].map(([r, group]) => {
+    group.sort((a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price);
+    return {
+      restaurant_id: r.id, name: r.name, cuisine: r.cuisine, description: cleanDescription(r).text,
+      rating: r.rating, open_hours: r.open_hours, travel_minutes: travelMinutes(r, user),
+      eta_minutes: Math.min(...group.map((m) => m.eta)), match_count: group.length,
+      dishes: group.slice(0, 5).map((m) => ({ ...showDish(m.dish), eta_minutes: m.eta })),
+    };
+  }).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
+
+  const local = catalogue.restaurants.filter((r) => r.city === user.city);
+  const similar = found.length ? [] : local
+    .map((r) => ({ name: r.name, score: words(r.name).filter((w) => !/^\d+$/.test(w) && query.terms.some((t) => t.said === w)).length }))
+    .filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((r) => r.name);
+
   return {
     city: user.city, total: found.length, restaurants: found.slice(0, f.limit ?? 8),
-    blocked: { ...blocked, ...(example && { example }) }, closed_restaurants: [...closed],
-    cuisines_in_city: [...new Set(catalogue.restaurants.filter((r) => r.city === user.city && r.is_open).map((r) => r.cuisine))].sort(),
+    blocked, closed_restaurants: closed,
+    closest: found.length ? [] : closestOptions(user, f, query, eater),
+    similar_restaurants: similar,
+    spelling: query.corrected, not_on_any_menu: query.unknown,
+    cuisines_in_city: [...new Set(local.filter((r) => r.is_open).map((r) => r.cuisine))].sort(),
   };
 }
 
-export function getMenu(user: User, restaurantId: string) {
+export function getMenu(user: User, restaurantId: string, avoid: string[] = []) {
   const r = catalogue.restaurant.get(restaurantId);
   if (!r) throw new AppError('RESTAURANT_NOT_FOUND', `There is no restaurant ${restaurantId}.`, 'Use search_restaurants to find a valid restaurant_id.');
-  const eater = eaterOf(user);
+  const eater = eaterOf(user, avoid);
   const travel = travelMinutes(r, user);
   return {
     restaurant_id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, description: cleanDescription(r).text,

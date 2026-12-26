@@ -1,7 +1,7 @@
 import { catalogue } from './catalogue.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
-import { checkDish, normaliseAllergens } from './safety.ts';
+import { canVerify, checkDish, normaliseAllergens } from './safety.ts';
 import { eaterOf, showDish, travelMinutes } from './search.ts';
 import type { User } from './users.ts';
 
@@ -43,8 +43,23 @@ export async function clearCart(sql: Sql, userId: string, forgetAllergens = fals
      avoid_allergens = CASE WHEN $2::boolean THEN '[]'::jsonb ELSE avoid_allergens END WHERE user_id=$1`, [userId, forgetAllergens]);
 }
 
+/**
+ * Saves allergies said in chat and returns all of them. Runs outside the cart transaction on purpose:
+ * a refused request must not make us forget the allergy. Words we cannot check are not saved, because
+ * one stray word such as "onion" would then block every dish.
+ */
+export async function rememberAllergens(sql: Sql, userId: string, said: string[] = []): Promise<string[]> {
+  const add = normaliseAllergens(said).filter(canVerify);
+  const [row] = await sql.query<{ avoid_allergens: string[] }>(
+    `UPDATE carts SET avoid_allergens =
+       (SELECT COALESCE(jsonb_agg(DISTINCT a ORDER BY a), '[]') FROM jsonb_array_elements_text(avoid_allergens || $2::jsonb) a)
+     WHERE user_id=$1 RETURNING avoid_allergens`, [userId, JSON.stringify(add)]);
+  return row!.avoid_allergens;
+}
+
 /** Any refusal throws, which undoes the whole change, so a cart is never left half edited. */
-export function changeCart(db: Db, user: User, change: CartChange): Promise<Cart> {
+export async function changeCart(db: Db, user: User, change: CartChange): Promise<Cart> {
+  await rememberAllergens(db, user.id, change.avoid_allergens);
   return db.tx(async (sql) => {
     const dish = catalogue.dish.get(change.dish_id);
     if (!dish) throw new AppError('DISH_NOT_FOUND', `There is no dish ${change.dish_id}.`, 'Use a dish_id from search_restaurants or get_menu.');
@@ -72,7 +87,7 @@ export function changeCart(db: Db, user: User, change: CartChange): Promise<Cart
     if (asked < 1 || quantity > MAX_QUANTITY)
       throw new AppError('INVALID_QUANTITY', `Quantity must be between 1 and ${MAX_QUANTITY} per dish.`);
 
-    // Allergies mentioned in chat are added to the ones already known. No tool can take one away.
+    // Includes words we cannot check: those refuse this request instead of guessing.
     const avoid = normaliseAllergens([...cart.limits.avoid_allergens, ...(change.avoid_allergens ?? [])]);
     const verdict = checkDish(dish, eaterOf(user, avoid));
     if (!verdict.ok) {
@@ -97,8 +112,8 @@ export function changeCart(db: Db, user: User, change: CartChange): Promise<Cart
       `INSERT INTO cart_items (user_id, dish_id, quantity) VALUES ($1,$2,$3)
        ON CONFLICT (user_id, dish_id) DO UPDATE SET quantity=EXCLUDED.quantity`, [user.id, dish.id, quantity]);
     await sql.query(
-      'UPDATE carts SET avoid_allergens=$2::jsonb, max_total=COALESCE($3,max_total), max_eta_minutes=COALESCE($4,max_eta_minutes) WHERE user_id=$1',
-      [user.id, JSON.stringify(avoid), change.max_total ?? null, change.max_eta_minutes ?? null]);
+      'UPDATE carts SET max_total=COALESCE($2,max_total), max_eta_minutes=COALESCE($3,max_eta_minutes) WHERE user_id=$1',
+      [user.id, change.max_total ?? null, change.max_eta_minutes ?? null]);
 
     const updated = await readCart(sql, user);
     assertLimits(updated);

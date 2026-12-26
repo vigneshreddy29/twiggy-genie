@@ -24,12 +24,14 @@ export const newChat = (): ChatState => ({ history: [], pending: null, avoid: []
 const MAX_STEPS = 8;
 const HISTORY = 16;
 
-const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'confirm', 'confirmed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bilkul']);
+const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'confirm', 'confirmed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bilkul',
+  'yess', 'yea', 'kardo', 'kardijiye', 'proceed', 'done', 'perfect', 'absolutely', 'definitely']);
+const YES_PHRASES = /\b(sounds|looks|all) good\b|\bgo for it\b|\bkar do\b/gi;
 const POLITE = new Set(['please', 'pls', 'place', 'the', 'my', 'order', 'it', 'do', 'go', 'ahead', 'now', 'thanks', 'thank', 'you', 'hai', 'kar', 'karo', 'de', 'dijiye']);
 /** The whole message must mean yes. "yes but make it two" is a change, not permission to order. */
 export function isYes(message: string): boolean {
   if (message.includes('?')) return false;
-  const words = message.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = message.toLowerCase().replace(YES_PHRASES, 'yes').match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.some((w) => YES.has(w)) && words.every((w) => YES.has(w) || POLITE.has(w));
 }
 
@@ -37,8 +39,9 @@ export function isYes(message: string): boolean {
 export function allergensIn(message: string): string[] {
   const food = '(peanuts?|groundnuts?|moongphali|tree nuts?|nuts?|cashews?|dairy|milk|lactose|gluten|wheat|soya?|eggs?|shellfish|prawns?|fish|seafood)';
   const patterns = [
+    new RegExp(`\\b(?:can'?t|cannot|can not|don'?t|do not|never) (?:eat|have|take)\\s+(?:any\\s+)?${food}((?:\\s*(?:,|or|and|&)\\s*${food})*)`, 'gi'),
     new RegExp(`\\b(?:no|without|avoid|allergic to|allergy to|bina)\\s+(?:any\\s+)?${food}((?:\\s*(?:,|or|and|&)\\s*(?:no\\s+)?${food})*)`, 'gi'),
-    new RegExp(`\\b${food}()[\\s-]*(?:free|allergy)\\b`, 'gi'),
+    new RegExp(`\\b${food}()[\\s-]*(?:se\\s+)?(?:free|allergy|allergic|intoleran(?:t|ce))\\b`, 'gi'),
   ];
   const found = patterns.flatMap((p) => [...message.matchAll(p)].flatMap((m) =>
     [m[1]!, ...(m[2] ?? '').split(/,|&|\bor\b|\band\b|\bno\b/i)]));
@@ -53,9 +56,8 @@ ASK OR ACT
 - When the user asked you to order, pick the best match, add it, and call preview_order. When they are only browsing, show up to 3 options.
 
 SEARCHING
-- Turn words into filters: spicy = min_spice 3, light or mild = max_spice 1, "under 300" = max_price 300 and max_total 300 when adding, "in 30 minutes" = max_eta_minutes 30.
-- Keep query to dish or restaurant words only.
-- If nothing is found, say honestly why, using "blocked", "closed_restaurants" and "cuisines_in_city", then search once more for a close alternative. Offer it and let the user choose. Never add a substitute the user did not agree to, and never say a different restaurant is the one they named.
+- Turn words into filters: "under 300" = max_price 300 and max_total 300 when adding, "in 30 minutes" = max_eta_minutes 30.
+- If nothing is found, say honestly why ("blocked", "closed_restaurants", "not_on_any_menu"), then offer the smallest change from "closest" with its real number, for example "the cheapest paneer dish is ₹272, shall I raise the limit?". If "closest" is empty, search once more for a close alternative. Let the user choose. Never add a substitute the user did not agree to, and never say a different restaurant is the one they named.
 
 EDITING
 - "make it two": add_to_cart, mode set, quantity 2. "swap X": find a replacement in the same restaurant, then mode replace. Then call preview_order again.
@@ -78,6 +80,20 @@ function summarise(name: string, ok: boolean, data: any): string {
   if (name === 'preview_order') return `₹${data.total}, about ${data.eta_minutes} min`;
   if (name === 'add_to_cart' || name === 'view_cart') return `Cart: ${data.items.length ? `₹${data.total}` : 'empty'}`;
   return data.status ? `Order is ${data.status}` : 'Done';
+}
+
+/** The full result goes to the trace; the model gets only what it needs, which makes replies cheaper and faster. */
+export function compact(name: string, data: any): string {
+  const brief = (d: any) => ({ dish_id: d.dish_id, name: d.name, price: d.price, spice: d.spice_level, veg: d.veg_type, eta: d.eta_minutes, rating: d.rating });
+  if (name === 'search_restaurants' && data.total)
+    return JSON.stringify({ total: data.total, spelling: data.spelling, restaurants: data.restaurants.slice(0, 5).map((r: any) => ({
+      restaurant_id: r.restaurant_id, name: r.name, cuisine: r.cuisine, rating: r.rating, dishes: r.dishes.slice(0, 3).map(brief) })) });
+  if (name === 'get_menu') {
+    const blocked = data.dishes.filter((d: any) => !d.can_order);
+    return JSON.stringify({ restaurant_id: data.restaurant_id, name: data.name, is_open: data.is_open, delivers_to_you: data.delivers_to_you,
+      dishes: data.dishes.filter((d: any) => d.can_order).map(brief), blocked_count: blocked.length, blocked_example: blocked[0]?.why_not[0] });
+  }
+  return JSON.stringify(data);
 }
 
 const previewText = (p: any) =>
@@ -191,7 +207,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
         say(`${said && !said.endsWith('\n') ? '\n' : ''}${previewText(result.data)}`);
         return finish();
       }
-      answer(result.text);
+      answer(result.ok ? compact(name, result.data) : result.text);
     }
   }
   say('I am going round in circles. Could you tell me a dish or cuisine you want?');

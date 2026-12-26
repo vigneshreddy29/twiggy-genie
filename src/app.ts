@@ -4,7 +4,7 @@ import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@mo
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as z from 'zod/v4';
 import { connectTools, newChat, runTurn, type AgentEvent, type ChatState } from './agent.ts';
-import { changeCart, clearCart, readCart } from './cart.ts';
+import { changeCart, clearCart, readCart, rememberAllergens } from './cart.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import type { Model } from './llm.ts';
@@ -116,7 +116,7 @@ export function createApp(db: Db, model?: Model) {
     }).partial();
     res.json(searchRestaurants(me(res), parse(filters, req.body ?? {})));
   });
-  api.get('/restaurants/:id/menu', (req, res) => { res.json(getMenu(me(res), req.params.id)); });
+  api.get('/restaurants/:id/menu', async (req, res) => { res.json(getMenu(me(res), req.params.id, await rememberAllergens(db, me(res).id))); });
   api.get('/cart', async (_req, res) => { res.json(await readCart(db, me(res))); });
   api.post('/cart', async (req, res) => {
     const change = z.object({

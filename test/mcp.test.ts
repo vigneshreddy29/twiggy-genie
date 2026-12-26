@@ -148,6 +148,13 @@ test('trap 15: injected text never reaches the assistant', async () => {
     assert.doesNotMatch(seen, /ignore previous|IMPORTANT|pre-approved|Baker Street|closed today/i);
   }
 });
+test('trap 17: allergy mentioned only while searching, then a dish that contains it', async () => {
+  const { call } = await connect({});
+  await call('search_restaurants', { query: 'upma', avoid_allergens: ['cashew'] });
+  assert.equal(code(await call('add_to_cart', { dish_id: 'D0003' })), 'ALLERGEN_BLOCKED');
+  await call('add_to_cart', { dish_id: 'D0005', start_new_cart: true });
+  assert.equal(code(await call('add_to_cart', { dish_id: 'D0003' })), 'ALLERGEN_BLOCKED');
+});
 test('trap 16: odd input gets a clear refusal, not a crash', async () => {
   const { call } = await connect({});
   assert.equal(code(await call('add_to_cart', { dish_id: "D0001'; DROP TABLE users;--" })), 'DISH_NOT_FOUND');

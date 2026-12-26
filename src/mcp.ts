@@ -1,6 +1,6 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
-import { changeCart, readCart, type Cart } from './cart.ts';
+import { changeCart, readCart, rememberAllergens } from './cart.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { cancelOrder, HIGH_VALUE, placeOrder, previewOrder, trackOrder } from './orders.ts';
@@ -49,14 +49,13 @@ async function run<T extends object>(work: () => T | Promise<T>): Promise<CallTo
 export function buildMcpServer(db: Db, user: User): McpServer {
   const server = new McpServer({ name: 'twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
-  const cart = (c: Cart) => c;
 
   server.registerTool('search_restaurants', {
     title: 'Search restaurants',
-    description: 'Find open restaurants in the user\'s city with dishes that are safe for their diet and allergies. If nothing is found, "blocked", "closed_restaurants" and "cuisines_in_city" explain why.',
-    annotations: readOnly,
+    description: 'Find open restaurants in the user\'s city with dishes that are safe for their diet and allergies. Allergies passed here are remembered for the whole order. If nothing is found, "blocked", "closed_restaurants" and "not_on_any_menu" say why, and "closest" gives the smallest change that would work: offer it, do not apply it silently.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: z.object({
-      query: z.string().max(100).optional().describe('Words from a dish, restaurant or cuisine, for example "chicken biryani". Every word must match, so leave out words like "spicy" or "cheap".'),
+      query: z.string().max(100).optional().describe('Words from a dish, restaurant or cuisine, for example "chicken biryani". Small spelling mistakes are fine.'),
       cuisine: z.string().max(40).optional().describe('South Indian, North Indian, Chinese, Street Food, Healthy, Biryani, Desserts or Seafood'),
       veg_only: z.boolean().optional(),
       max_price: z.number().positive().optional().describe('Highest price of one dish, in rupees'),
@@ -74,9 +73,15 @@ export function buildMcpServer(db: Db, user: User): McpServer {
         open_hours: z.string(), travel_minutes: z.number(), eta_minutes: z.number(), match_count: z.number(), dishes: z.array(timedDish),
       })),
       blocked: z.object({ ALLERGEN_BLOCKED: z.number(), ALLERGEN_UNVERIFIABLE: z.number(), DIET_BLOCKED: z.number(), example: z.string().optional() }),
-      closed_restaurants: z.array(z.string()), cuisines_in_city: z.array(z.string()),
+      closed_restaurants: z.array(z.string()),
+      closest: z.array(z.object({ change: z.string(), from: z.string(), to: z.string() })),
+      similar_restaurants: z.array(z.string()).describe('Shown when nothing matched. These are different restaurants, so ask before using one'),
+      spelling: z.record(z.string(), z.string()), not_on_any_menu: z.array(z.string()), cuisines_in_city: z.array(z.string()),
     }),
-  }, (args) => run(() => searchRestaurants(user, args)));
+  }, (args) => run(async () => {
+    const remembered = await rememberAllergens(db, user.id, args.avoid_allergens);
+    return searchRestaurants(user, { ...args, avoid_allergens: [...remembered, ...(args.avoid_allergens ?? [])] });
+  }));
 
   server.registerTool('get_menu', {
     title: 'Get menu',
@@ -88,7 +93,7 @@ export function buildMcpServer(db: Db, user: User): McpServer {
       is_open: z.boolean(), open_hours: z.string(), delivers_to_you: z.boolean(),
       dishes: z.array(timedDish.extend({ can_order: z.boolean(), why_not: z.array(z.string()) })),
     }),
-  }, ({ restaurant_id }) => run(() => getMenu(user, restaurant_id)));
+  }, ({ restaurant_id }) => run(async () => getMenu(user, restaurant_id, await rememberAllergens(db, user.id))));
 
   server.registerTool('add_to_cart', {
     title: 'Add to or edit cart',
@@ -105,12 +110,12 @@ export function buildMcpServer(db: Db, user: User): McpServer {
       max_eta_minutes: z.number().int().positive().optional().describe('Delivery time limit the user stated'),
     }),
     outputSchema: cartOut,
-  }, (args) => run(async () => cart(await changeCart(db, user, args))));
+  }, (args) => run(() => changeCart(db, user, args)));
 
   server.registerTool('view_cart', {
     title: 'View cart', description: 'Show the current cart.', annotations: readOnly,
     inputSchema: z.object({}), outputSchema: cartOut,
-  }, () => run(async () => cart(await readCart(db, user))));
+  }, () => run(() => readCart(db, user)));
 
   server.registerTool('preview_order', {
     title: 'Preview order',

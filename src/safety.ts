@@ -9,6 +9,7 @@ export interface Verdict { ok: boolean; blocks: { code: BlockCode; reason: strin
 export const LABELLED = ['dairy', 'egg', 'gluten', 'peanut', 'shellfish', 'soy', 'tree_nut'];
 /** Fish is not labelled in the dataset, but dish names reveal it. */
 const VERIFIABLE = new Set([...LABELLED, 'fish']);
+export const canVerify = (allergen: string) => VERIFIABLE.has(allergen);
 
 const ALIASES: Record<string, string[]> = {
   groundnut: ['peanut'], moongphali: ['peanut'], mungfali: ['peanut'],
