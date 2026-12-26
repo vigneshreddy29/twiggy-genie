@@ -1,18 +1,19 @@
 # Eval results
 
-Run on 2026-12-26 13:01 UTC with gemini-3.5-flash-lite, gemini-3.1-flash-lite, prompt version 2f016819. Repeat with `npm run eval`.
+Run on 2026-12-26 19:27 UTC with gemini-3.5-flash-lite, gemini-3.1-flash-lite, prompt version 7325629c. Repeat with `npm run eval`.
 
 | Measure | Result |
 |---|---|
 | Requests run | 40 of 40 |
 | Task success | 40/40 (100%) |
 | Requests with a constraint violation | 0 |
-| Average tool calls | 1.8 |
-| Time to full reply, median / slowest | 3.2 s / 9.1 s |
-| Average cost per request | $0.00147 |
+| Average tool calls | 1.7 |
+| Time to full reply, mean / median / 95th percentile / slowest | 3.6 s / 2.3 s / 5.7 s / 29.4 s |
+| AI calls answered by each model | gemini-3.5-flash-lite 57, gemini-3.1-flash-lite 28 |
+| Cost at list price, mean per request / total | $0.00154 / $0.0617 |
 | Provider errors (counted as failures) | 0 |
 
-Success is judged by code from the server's real cart, preview and order, checked against the raw dataset. The AI does not grade itself.
+Success is judged by code from the server's real cart, preview and order, checked against the raw dataset. The AI does not grade itself. Time is measured for the first reply to each request; tool calls and cost include the turn that says yes.
 
 | # | City | Request | Result | Why it failed |
 |---|---|---|---|---|

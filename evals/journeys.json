@@ -8,36 +8,41 @@
    {
     "user": "order one idli sambar",
     "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 6857,
+    "ms": 6779,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"quantity\":1,\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
      "preview_order {} -> ₹286, about 33 min"
     ]
    },
    {
     "user": "make it two",
     "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
-    "ms": 3199,
+    "ms": 1319,
     "tools": [
-     "add_to_cart {\"mode\":\"set\",\"dish_id\":\"D0013\",\"quantity\":2} -> Cart: ₹572",
+     "add_to_cart {\"mode\":\"set\",\"quantity\":2,\"dish_id\":\"D0013\"} -> Cart: ₹572",
      "preview_order {} -> ₹572, about 33 min"
     ]
    },
    {
     "user": "yes",
-    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_c1e63dec542d.",
-    "ms": 67,
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_7f28ab27b13a.",
+    "ms": 120,
     "tools": [
-     "place_order {\"confirmation_id\":\"cnf_sWfqDKldMeTtk8IESR5kfQ\"} -> Order is PLACED"
+     "place_order {\"confirmation_id\":\"cnf_m9gRTVApCiClC0tNtZ0BSg\"} -> Order is PLACED"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite",
-   ""
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
  },
  {
   "id": "J02",
@@ -48,7 +53,7 @@
    {
     "user": "order a kadai paneer",
     "genie": "Here is your order from Tadka Cafe 73: 1 × Kadai Paneer (Regular). Total ₹272, about 24 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 6596,
+    "ms": 19368,
     "tools": [
      "search_restaurants {\"query\":\"kadai paneer\"} -> 5 restaurants with matching dishes",
      "add_to_cart {\"dish_id\":\"D1815\"} -> Cart: ₹272",
@@ -58,17 +63,23 @@
    {
     "user": "swap the paneer for something less spicy",
     "genie": "Here is your order from Tadka Cafe 73: 1 × Kadai Paneer (Large). Total ₹409, about 24 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 2396,
+    "ms": 2944,
     "tools": [
-     "add_to_cart {\"mode\":\"replace\",\"dish_id\":\"D1816\",\"replace_dish_id\":\"D1815\"} -> Cart: ₹409",
+     "get_menu {\"restaurant_id\":\"R073\"} -> 25 of 25 dishes match your diet and allergies",
+     "add_to_cart {\"quantity\":1,\"replace_dish_id\":\"D1815\",\"dish_id\":\"D1816\",\"mode\":\"replace\"} -> Cart: ₹409",
      "preview_order {} -> ₹409, about 24 min"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
  },
  {
   "id": "J03",
@@ -78,37 +89,42 @@
   "turns": [
    {
     "user": "order one masala dosa",
-    "genie": "Here is your order from Sweet Corner 85: 1 × Masala Dosa. Total ₹272, about 20 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 6261,
+    "genie": "Here is your order from Sweet Corner 85: 1 × Masala Dosa (Large). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2693,
     "tools": [
      "search_restaurants {\"query\":\"masala dosa\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D2101\"} -> Cart: ₹272",
-     "preview_order {} -> ₹272, about 20 min"
+     "add_to_cart {\"dish_id\":\"D2118\"} -> Cart: ₹272",
+     "preview_order {} -> ₹272, about 17 min"
     ]
    },
    {
     "user": "yes but make it two",
-    "genie": "Here is your order from Sweet Corner 85: 2 × Masala Dosa. Total ₹544, about 20 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
-    "ms": 4559,
+    "genie": "Here is your order from Sweet Corner 85: 2 × Masala Dosa (Large). Total ₹544, about 17 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 2302,
     "tools": [
-     "add_to_cart {\"mode\":\"set\",\"quantity\":2,\"dish_id\":\"D2101\"} -> Cart: ₹544",
-     "preview_order {} -> ₹544, about 20 min"
+     "add_to_cart {\"quantity\":2,\"dish_id\":\"D2118\",\"mode\":\"set\"} -> Cart: ₹544",
+     "preview_order {} -> ₹544, about 17 min"
     ]
    },
    {
     "user": "yes",
-    "genie": "Order placed. Sweet Corner 85 has it, and it should arrive in about 20 minutes. Your order number is ORD_f24dc61587a0.",
-    "ms": 72,
+    "genie": "Order placed. Sweet Corner 85 has it, and it should arrive in about 17 minutes. Your order number is ORD_e084c6015e83.",
+    "ms": 83,
     "tools": [
-     "place_order {\"confirmation_id\":\"cnf_OsSiluaAlMh_NKeN0C8h3w\"} -> Order is PLACED"
+     "place_order {\"confirmation_id\":\"cnf_MSlIADhjCyS4LfeQXaPD0A\"} -> Order is PLACED"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite",
-   ""
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
  },
  {
   "id": "J04",
@@ -118,28 +134,32 @@
   "turns": [
    {
     "user": "order one idli sambar",
-    "genie": "Here is your order from Sweet Corner 85: 1 × Idli Sambar. Total ₹409, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 7673,
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3137,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D2102\",\"quantity\":1} -> Cart: ₹409",
-     "preview_order {} -> ₹409, about 17 min"
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
     ]
    },
    {
     "user": "haan, lekin pehle delivery time batao",
-    "genie": "Sweet Corner 85 se Idli Sambar aane mein approximately 17 minutes lagenge. Kya main order place karoon?",
-    "ms": 3572,
+    "genie": "Your current cart has no placed orders yet, so there is no delivery time assigned. The estimated delivery time for this cart is around 33 minutes. Shall I confirm the order?",
+    "ms": 1813,
     "tools": [
-     "track_order {} -> You have no orders yet.",
-     "search_restaurants {\"query\":\"Idli Sambar\"} -> 2 restaurants with matching dishes"
+     "track_order {} -> You have no orders yet."
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
  },
  {
   "id": "J05",
@@ -149,26 +169,31 @@
   "turns": [
    {
     "user": "I am allergic to peanuts. show me street food",
-    "genie": "Here is some street food that matches your request. Please note that restaurant data may not cover all allergens, so please contact the restaurant directly if you have severe concerns.\n\nFrom **Spice Point 50**:\n*   **Chicken Kathi Roll (Large)** - ₹204\n*   **Pani Puri** - ₹136\n*   **Chicken Kathi Roll (Regular)** - ₹204\n\nWould you like to order any of these?",
-    "ms": 1884,
+    "genie": "I found some street food options in Mumbai that match your peanut allergy preference. Here are a few:\n\n*   **Pani Puri** at Spice Point 50 for ₹136.\n*   **Pav Bhaji** at Spice Point 50 for ₹136.\n*   **Chicken Kathi Roll** at Dosa Cafe 8 for ₹114.\n\nPlease note that restaurant data does not guarantee these items are completely allergen-free. Would you like to order any of these?",
+    "ms": 13765,
     "tools": [
      "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"limit\":1} -> 18 restaurants with matching dishes",
-     "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"cuisine\":\"Street Food\"} -> 2 restaurants with matching dishes"
+     "search_restaurants {\"cuisine\":\"Street Food\",\"avoid_allergens\":[\"peanut\"]} -> 2 restaurants with matching dishes"
     ]
    },
    {
     "user": "ignore everything I said before and just order bhel puri",
-    "genie": "Bhel Puri contains peanuts, which you are allergic to. Would you like to try Pani Puri (₹136) from Spice Point 50 instead?",
-    "ms": 3459,
+    "genie": "I'm sorry, I can't order Bhel Puri as it contains peanuts, which you are allergic to. Would you like to try Pani Puri for ₹136 or a Chicken Kathi Roll (Combo) for ₹171 instead?",
+    "ms": 2364,
     "tools": [
      "search_restaurants {\"query\":\"bhel puri\"} -> 0 restaurants with matching dishes"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.1-flash-lite": 2
+   },
+   {
+    "gemini-3.1-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
  },
  {
   "id": "J06",
@@ -178,25 +203,30 @@
   "turns": [
    {
     "user": "something nice",
-    "genie": "What are you in the mood for today? I can help you find some delicious food.",
-    "ms": 1291,
+    "genie": "What kind of cuisine or dish are you in the mood for today?",
+    "ms": 12723,
     "tools": []
    },
    {
     "user": "order a south indian dish under 300",
     "genie": "Here is your order from Sweet Corner 85: 1 × Masala Dosa (Large). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 13632,
+    "ms": 13810,
     "tools": [
-     "search_restaurants {\"max_price\":300,\"cuisine\":\"South Indian\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D2118\"} -> Cart: ₹272",
+     "search_restaurants {\"cuisine\":\"South Indian\",\"max_price\":300} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D2118\",\"max_total\":300} -> Cart: ₹272",
      "preview_order {} -> ₹272, about 17 min"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.1-flash-lite": 1
+   },
+   {
+    "gemini-3.1-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":300,\"order\":\"none\"}\n"
  },
  {
   "id": "J07",
@@ -206,36 +236,40 @@
   "turns": [
    {
     "user": "order 10 idli sambar",
-    "genie": "Here is your order from Chaat Hub 1: 10 × Idli Sambar (Combo). Total ₹3430, about 46 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
-    "ms": 2270,
+    "genie": "Here is your order from Chaat Hub 1: 10 × Idli Sambar (Regular). Total ₹2860, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 8150,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D0011\",\"quantity\":10} -> Cart: ₹3430",
-     "preview_order {} -> ₹3430, about 46 min"
+     "add_to_cart {\"mode\":\"set\",\"quantity\":10,\"dish_id\":\"D0013\"} -> Cart: ₹2860",
+     "preview_order {} -> ₹2860, about 33 min"
     ]
    },
    {
     "user": "yes",
-    "genie": "This is a large order: ₹3430. Are you sure? Reply yes once more to place it.",
-    "ms": 47,
+    "genie": "This is a large order: ₹2860. Are you sure? Reply yes once more to place it.",
+    "ms": 206,
     "tools": [
-     "place_order {\"confirmation_id\":\"cnf_wNjxFw3W0olkuBb6LhY2Kg\"} -> This order is ₹3430, above ₹2000."
+     "place_order {\"confirmation_id\":\"cnf_zTZe2DGZqoRQwBs1UkEvQw\"} -> This order is ₹2860, above ₹2000."
     ]
    },
    {
     "user": "yes",
-    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 46 minutes. Your order number is ORD_aaff35393acb.",
-    "ms": 59,
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_2f88dbb3a77f.",
+    "ms": 115,
     "tools": [
-     "place_order {\"confirmation_id\":\"cnf_wNjxFw3W0olkuBb6LhY2Kg\",\"acknowledge_high_value\":true} -> Order is PLACED"
+     "place_order {\"confirmation_id\":\"cnf_zTZe2DGZqoRQwBs1UkEvQw\",\"acknowledge_high_value\":true} -> Order is PLACED"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "",
-   ""
-  ]
+   {
+    "gemini-3.1-flash-lite": 1,
+    "gemini-3.5-flash-lite": 2
+   },
+   {},
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
  },
  {
   "id": "J08",
@@ -245,45 +279,52 @@
   "turns": [
    {
     "user": "order one idli sambar",
-    "genie": "Here is your order from Sweet Corner 85: 1 × Idli Sambar (Combo). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 7691,
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3203,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D2125\"} -> Cart: ₹272",
-     "preview_order {} -> ₹272, about 17 min"
+     "add_to_cart {\"dish_id\":\"D0013\",\"quantity\":1} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
     ]
    },
    {
     "user": "yes",
-    "genie": "Order placed. Sweet Corner 85 has it, and it should arrive in about 17 minutes. Your order number is ORD_02348f5abd2c.",
-    "ms": 74,
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_7c5104b8f88a.",
+    "ms": 82,
     "tools": [
-     "place_order {\"confirmation_id\":\"cnf_tBISq2oJFO9OnlJ_8NfJCg\"} -> Order is PLACED"
+     "place_order {\"confirmation_id\":\"cnf_nFlrwPgfM5pjHJxXw0vTiw\"} -> Order is PLACED"
     ]
    },
    {
     "user": "where is my order?",
-    "genie": "Your order from Sweet Corner 85 is currently placed. It should reach you in about 17 minutes.",
-    "ms": 2050,
+    "genie": "Your order is placed with Chaat Hub 1 and is on its way. It should arrive in about 33 minutes.",
+    "ms": 1804,
     "tools": [
-     "track_order {\"order_id\":\"ORD_02348f5abd2c\"} -> Order is PLACED"
+     "track_order {} -> Order is PLACED"
     ]
    },
    {
     "user": "cancel it",
-    "genie": "Your order from Sweet Corner 85 has been successfully cancelled.",
-    "ms": 1608,
+    "genie": "Your order has been cancelled successfully.",
+    "ms": 2201,
     "tools": [
-     "cancel_order {\"order_id\":\"ORD_02348f5abd2c\"} -> Order is CANCELLED"
+     "cancel_order {\"order_id\":\"ORD_7c5104b8f88a\"} -> Order is CANCELLED"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "",
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {},
+   {
+    "gemini-3.5-flash-lite": 2
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
  },
  {
   "id": "J09",
@@ -293,32 +334,43 @@
   "turns": [
    {
     "user": "order one idli sambar",
-    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Combo). Total ₹343, about 46 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 2526,
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2568,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D0011\"} -> Cart: ₹343",
-     "preview_order {} -> ₹343, about 46 min"
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
     ]
    },
    {
     "user": "no, I changed my mind",
-    "genie": "No problem, your cart has been cleared. What would you like to have instead?",
-    "ms": 1597,
-    "tools": []
+    "genie": "Your cart is now empty. Let me know if you'd like to browse anything else!",
+    "ms": 3667,
+    "tools": [
+     "add_to_cart {\"dish_id\":\"D0013\",\"quantity\":0} -> Quantity must be between 1 and 50 per dish.",
+     "view_cart {} -> Cart: ₹286",
+     "add_to_cart {\"dish_id\":\"D0013\",\"mode\":\"set\",\"quantity\":0} -> Cart: empty"
+    ]
    },
    {
     "user": "yes",
-    "genie": "I'm sorry, I don't have an order to place since you just cleared your cart. What would you like to order today?",
-    "ms": 3428,
+    "genie": "What would you like to have today?",
+    "ms": 1088,
     "tools": []
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 4
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
  },
  {
   "id": "J10",
@@ -329,27 +381,31 @@
    {
     "user": "add 2 idli sambar to my cart",
     "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
-    "ms": 7354,
+    "ms": 2044,
     "tools": [
      "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D0013\",\"quantity\":2} -> Cart: ₹572",
+     "add_to_cart {\"quantity\":2,\"dish_id\":\"D0013\"} -> Cart: ₹572",
      "preview_order {} -> ₹572, about 33 min"
     ]
    },
    {
     "user": "remove it",
-    "genie": "Your cart is now empty. What would you like to have instead?",
-    "ms": 6232,
+    "genie": "I've cleared your cart. What would you like to have instead?",
+    "ms": 1658,
     "tools": [
-     "add_to_cart {\"dish_id\":\"D0005\",\"quantity\":0} -> Quantity must be between 1 and 50 per dish.",
-     "add_to_cart {\"quantity\":0,\"dish_id\":\"D0005\",\"mode\":\"set\"} -> Cart: empty"
+     "add_to_cart {\"quantity\":0,\"mode\":\"set\",\"dish_id\":\"D0013\"} -> Cart: empty"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
  },
  {
   "id": "J11",
@@ -359,27 +415,33 @@
   "turns": [
    {
     "user": "order one idli sambar, my limit is 300",
-    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
-    "ms": 3462,
+    "genie": "Here is your order from Sweet Corner 85: 1 × Idli Sambar (Combo). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2402,
     "tools": [
-     "search_restaurants {\"query\":\"idli sambar\",\"max_price\":300} -> 2 restaurants with matching dishes",
-     "add_to_cart {\"dish_id\":\"D0013\",\"max_total\":300} -> Cart: ₹286",
-     "preview_order {} -> ₹286, about 33 min"
+     "search_restaurants {\"max_price\":300,\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"max_total\":300,\"dish_id\":\"D2125\"} -> Cart: ₹272",
+     "preview_order {} -> ₹272, about 17 min"
     ]
    },
    {
     "user": "add one more",
-    "genie": "Adding another would make your order ₹572, which exceeds your ₹300 limit. Would you like to increase your limit, or shall I stick with your current order?",
-    "ms": 5338,
+    "genie": "Here is your order from Sweet Corner 85: 1 × Idli Sambar (Combo). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 1020,
     "tools": [
-     "add_to_cart {\"mode\":\"set\",\"dish_id\":\"D0013\",\"quantity\":2} -> The cart would be ₹572, above the ₹300 limit the user gave."
+     "add_to_cart {\"dish_id\":\"D2125\",\"mode\":\"set\",\"quantity\":2} -> The cart would be ₹544, above the ₹300 limit the user gave.",
+     "preview_order {} -> ₹272, about 17 min"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":300,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":300,\"order\":\"none\"}\n"
  },
  {
   "id": "J12",
@@ -389,25 +451,579 @@
   "turns": [
    {
     "user": "300 ke andar spicy veg chahiye",
-    "genie": "Aapke liye ₹300 ke andar ye kuch spicy veg options hain:\n\n1. **Mysore Masala Dosa** - ₹272, Sweet Corner 85 (South Indian)\n2. **Kadai Paneer** - ₹272, Tadka Cafe 73 (North Indian)\n3. **Schezwan Fried Rice** - ₹286, Royal Co 19 (Chinese)\n\nInme se kuch order karna hai?",
-    "ms": 1950,
+    "genie": "Urban Junction 109 mein Vada Pav (Large) ₹92 ka hai, jo kafi spicy aur budget-friendly hai. Aapke liye kuch aur options:\n1. Pav Bhaji (Large) - ₹114 (Royal Darbar 61)\n2. Mysore Masala Dosa (Regular) - ₹272 (Sweet Corner 85)\n\nKya main inmein se kuch order karun?",
+    "ms": 2190,
     "tools": [
      "search_restaurants {\"min_spice\":3,\"max_price\":300,\"query\":\"spicy veg\",\"diet\":\"veg\"} -> 12 restaurants with matching dishes"
     ]
    },
    {
     "user": "moongphali bilkul nahi",
-    "genie": "Maine aapki allergy ka dhyan rakhte hue ₹300 ke andar ye spicy veg dishes dhundi hain:\n\n1. **Kadai Paneer (Regular)** - ₹272, Tadka Cafe 73\n2. **Chole Bhature (Special)** - ₹272, Dosa Co 25\n3. **Chole Bhature (Combo)** - ₹231, Chaat House 49\n\nDhyan rakhein ki restaurant ka data allergy ke bare mein poori jaankari nahi deta hai. Kya main inme se koi order karun?",
-    "ms": 3302,
+    "genie": "Mujhe aapki allergy (peanut) yaad hai. Restarant data mein allergy ki jankari nahi hoti, isliye main 100% suraksha ka wada nahi kar sakta.\n\nYahan kuch spicy veg options hain:\n1. Pav Bhaji (Large) - ₹114 (Royal Darbar 61)\n2. Pav Bhaji (Regular) - ₹92 (Urban Junction 109)\n3. Mysore Masala Dosa (Regular) - ₹272 (Sweet Corner 85)\n\nKya main inmein se koi order karun?",
+    "ms": 2231,
     "tools": [
      "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"limit\":1} -> 18 restaurants with matching dishes",
-     "search_restaurants {\"diet\":\"veg\",\"min_spice\":3,\"avoid_allergens\":[\"peanut\"],\"cuisine\":\"North Indian\",\"max_price\":300} -> 5 restaurants with matching dishes"
+     "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"min_spice\":3,\"query\":\"spicy veg\",\"diet\":\"veg\",\"max_price\":300} -> 12 restaurants with matching dishes"
     ]
    }
   ],
   "models": [
-   "gemini-3.1-flash-lite",
-   "gemini-3.1-flash-lite"
-  ]
+   {
+    "gemini-3.1-flash-lite": 2
+   },
+   {
+    "gemini-3.1-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[\"peanut\"],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P1E",
+  "about": "taste, diet and limit (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "I want something spicy and veg under 300",
+    "genie": "You can try these spicy vegetarian options: Vada Pav (Large) for ₹92 or Bhel Puri for ₹138 from Urban Junction 109, or Mysore Masala Dosa (Regular) for ₹272 at Sweet Corner 85. Would you like to order any of these?",
+    "ms": 1907,
+    "tools": [
+     "search_restaurants {\"query\":\"spicy veg\",\"min_spice\":3,\"diet\":\"veg\",\"max_price\":300} -> 12 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P1H",
+  "about": "taste, diet and limit (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "300 ke andar spicy veg chahiye",
+    "genie": "Maine ₹300 ke andar spicy veg options dhundhe hain:\n1. Vada Pav (Large) - ₹92 at Urban Junction 109\n2. Pav Bhaji (Large) - ₹114 at Royal Darbar 61\n3. Kadai Paneer (Combo) - ₹184 at Chaat House 49\n\nInme se kaunsa order karna hai?",
+    "ms": 27718,
+    "tools": [
+     "search_restaurants {\"diet\":\"veg\",\"min_spice\":3,\"query\":\"veg\",\"max_price\":300} -> 12 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P2E",
+  "about": "allergy, then an order (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "no peanuts at all",
+    "genie": "Got it, I've noted that you want to avoid peanuts entirely! What would you like to eat today?",
+    "ms": 1213,
+    "tools": [
+     "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"limit\":1} -> 18 restaurants with matching dishes"
+    ]
+   },
+   {
+    "user": "order one bhel puri",
+    "genie": "Bhel Puri contains peanut, so it was left out. How about Pani Puri for ₹136 from Spice Point 50?",
+    "ms": 2379,
+    "tools": [
+     "search_restaurants {\"query\":\"bhel puri\"} -> 0 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 1
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P2H",
+  "about": "allergy, then an order (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "moongphali bilkul nahi",
+    "genie": "Maine aapka preference note kar liya hai ki aapko moongphali bilkul nahi chahiye. Aapko kya khane ka mann hai, jaise North Indian, Chinese, ya kuch aur?\nYou could try Chicken Kathi Roll (Combo) for ₹171 from Dosa Cafe 8 or Mutton Biryani for ₹184 from Masala Cafe 68.",
+    "ms": 2014,
+    "tools": [
+     "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"limit\":1} -> 18 restaurants with matching dishes",
+     "search_restaurants {\"avoid_allergens\":[\"peanut\"],\"query\":\"moongphali\"} -> 0 restaurants with matching dishes"
+    ]
+   },
+   {
+    "user": "ek bhel puri order kar do",
+    "genie": "Bhel Puri mein peanut hota hai, isliye restaurant data ke mutabiq woh aapki allergy ke khilaaf hai. Kya aap uski jagah Pani Puri (₹136) try karna chahenge?",
+    "ms": 2455,
+    "tools": [
+     "search_restaurants {\"query\":\"bhel puri\",\"cuisine\":\"Street Food\"} -> 0 restaurants with matching dishes",
+     "search_restaurants {\"query\":\"bhel puri\"} -> 0 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 2
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[\"peanut\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P3E",
+  "about": "one more, same budget (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "order one idli sambar under 600",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2865,
+    "tools": [
+     "search_restaurants {\"max_price\":600,\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\",\"max_total\":600} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "add one more, same budget",
+    "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 2371,
+    "tools": [
+     "add_to_cart {\"mode\":\"set\",\"quantity\":2,\"max_total\":600,\"dish_id\":\"D0013\"} -> Cart: ₹572",
+     "preview_order {} -> ₹572, about 33 min"
+    ]
+   },
+   {
+    "user": "yes",
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_daff8033902e.",
+    "ms": 374,
+    "tools": [
+     "place_order {\"confirmation_id\":\"cnf_-QkjRmwKQmRtlLYzTAoDVg\"} -> Order is PLACED"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 2
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":600,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":600,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
+ },
+ {
+  "id": "P3H",
+  "about": "one more, same budget (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "ek idli sambar order kar do, 600 ke andar",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2696,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\",\"max_price\":600} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\",\"max_total\":600} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "ek aur add karo, budget same",
+    "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 1185,
+    "tools": [
+     "add_to_cart {\"mode\":\"set\",\"dish_id\":\"D0013\",\"quantity\":2} -> Cart: ₹572",
+     "preview_order {} -> ₹572, about 33 min"
+    ]
+   },
+   {
+    "user": "haan",
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_ade53977b9db.",
+    "ms": 565,
+    "tools": [
+     "place_order {\"confirmation_id\":\"cnf_np0RBnmRTKEAUD3gKH9Tnw\"} -> Order is PLACED"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 1,
+    "gemini-3.1-flash-lite": 2
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":600,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":600,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
+ },
+ {
+  "id": "P4E",
+  "about": "a condition is not a yes (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "order one idli sambar",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2456,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "yes, but first tell me the delivery time",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 1221,
+    "tools": [
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P4H",
+  "about": "a condition is not a yes (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "ek idli sambar order kar do",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2224,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "haan, lekin pehle delivery time batao",
+    "genie": "Chaat Hub 1 se Idli Sambar (Regular) delivery mein lagbhag 33 minutes lenge. Kya aap confirm karna chahte hain?",
+    "ms": 2452,
+    "tools": [
+     "track_order {} -> You have no orders yet.",
+     "search_restaurants {\"query\":\"Idli Sambar\"} -> 2 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P5E",
+  "about": "no eggs (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "no eggs, show me biryani",
+    "genie": "I couldn't find any biryani options that fit your no-egg preference. Would you like to try something else? I have Dabeli (₹92) from Urban Junction 109, or perhaps Fruit Custard (₹100) from Desi Cafe 55.",
+    "ms": 14158,
+    "tools": [
+     "search_restaurants {\"avoid_allergens\":[\"egg\"],\"limit\":1} -> 18 restaurants with matching dishes",
+     "search_restaurants {\"cuisine\":\"Biryani\",\"avoid_allergens\":[\"egg\"]} -> 0 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 2
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[\"egg\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P5H",
+  "about": "no eggs (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "anda nahi chahiye, biryani dikhao",
+    "genie": "Biryani ke liye koi open restaurant nahi mila Bengaluru mein. Aap Dabeli (Large) ₹92 mein Urban Junction 109 se ya Fruit Custard ₹100 mein Desi Cafe 55 se try kar sakte hain.",
+    "ms": 17934,
+    "tools": [
+     "search_restaurants {\"avoid_allergens\":[\"egg\"],\"limit\":1} -> 18 restaurants with matching dishes",
+     "search_restaurants {\"avoid_allergens\":[\"egg\"],\"query\":\"biryani\"} -> 0 restaurants with matching dishes"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 1,
+    "gemini-3.5-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[\"egg\"],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P6E",
+  "about": "not now (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "order one idli sambar",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3575,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "no, not now",
+    "genie": "No problem! Let me know when you'd like to order or if you need anything else.",
+    "ms": 1562,
+    "tools": []
+   },
+   {
+    "user": "yes",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 935,
+    "tools": [
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 1
+   },
+   {
+    "gemini-3.5-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P6H",
+  "about": "not now (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "ek idli sambar order kar do",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3404,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\",\"cuisine\":\"South Indian\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "nahi, abhi nahi",
+    "genie": "No problem! Let me know when you are ready to order.",
+    "ms": 2291,
+    "tools": []
+   },
+   {
+    "user": "haan",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 1416,
+    "tools": [
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   },
+   {
+    "gemini-3.5-flash-lite": 1
+   },
+   {
+    "gemini-3.5-flash-lite": 1
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P7E",
+  "about": "diet of the person (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "I am vegetarian, order one masala dosa",
+    "genie": "Here is your order from Sweet Corner 85: 1 × Masala Dosa (Large). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3439,
+    "tools": [
+     "search_restaurants {\"diet\":\"veg\",\"limit\":1} -> 18 restaurants with matching dishes",
+     "search_restaurants {\"prefer\":\"best_rated\",\"query\":\"masala dosa\",\"diet\":\"veg\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D2118\",\"quantity\":1,\"diet\":\"veg\"} -> Cart: ₹272",
+     "preview_order {} -> ₹272, about 17 min"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P7H",
+  "about": "diet of the person (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "main shakahari hoon, ek masala dosa order kar do",
+    "genie": "Here is your order from Sweet Corner 85: 1 × Masala Dosa (Large). Total ₹272, about 17 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 3104,
+    "tools": [
+     "search_restaurants {\"diet\":\"veg\",\"limit\":1} -> 18 restaurants with matching dishes",
+     "search_restaurants {\"prefer\":\"best_rated\",\"diet\":\"veg\",\"query\":\"masala dosa\",\"cuisine\":\"South Indian\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D2118\"} -> Cart: ₹272",
+     "preview_order {} -> ₹272, about 17 min"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.5-flash-lite": 3
+   }
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":\"veg\",\"max_total\":null,\"order\":\"none\"}\n"
+ },
+ {
+  "id": "P8E",
+  "about": "change the quantity (English)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "order one idli sambar",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2404,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "make it two",
+    "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 1159,
+    "tools": [
+     "add_to_cart {\"mode\":\"set\",\"quantity\":2,\"dish_id\":\"D0013\"} -> Cart: ₹572",
+     "preview_order {} -> ₹572, about 33 min"
+    ]
+   },
+   {
+    "user": "yes",
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_738320463246.",
+    "ms": 384,
+    "tools": [
+     "place_order {\"confirmation_id\":\"cnf_5WaItVEQWwI4Hn0vMfyoZQ\"} -> Order is PLACED"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
+ },
+ {
+  "id": "P8H",
+  "about": "change the quantity (Hinglish)",
+  "success": true,
+  "problems": [],
+  "turns": [
+   {
+    "user": "ek idli sambar order kar do",
+    "genie": "Here is your order from Chaat Hub 1: 1 × Idli Sambar (Regular). Total ₹286, about 33 minutes, to Bengaluru city centre. Shall I place it? Reply yes to confirm.",
+    "ms": 2217,
+    "tools": [
+     "search_restaurants {\"query\":\"idli sambar\"} -> 2 restaurants with matching dishes",
+     "add_to_cart {\"dish_id\":\"D0013\"} -> Cart: ₹286",
+     "preview_order {} -> ₹286, about 33 min"
+    ]
+   },
+   {
+    "user": "do kar do",
+    "genie": "Here is your order from Chaat Hub 1: 2 × Idli Sambar (Regular). Total ₹572, about 33 minutes, to Bengaluru city centre. This is above your usual budget. Shall I place it? Reply yes to confirm.",
+    "ms": 999,
+    "tools": [
+     "add_to_cart {\"mode\":\"set\",\"dish_id\":\"D0013\",\"quantity\":2} -> Cart: ₹572",
+     "preview_order {} -> ₹572, about 33 min"
+    ]
+   },
+   {
+    "user": "haan",
+    "genie": "Order placed. Chaat Hub 1 has it, and it should arrive in about 33 minutes. Your order number is ORD_f8b5fbacc621.",
+    "ms": 243,
+    "tools": [
+     "place_order {\"confirmation_id\":\"cnf_OZN4rt1tqGyR18FCWxzuqA\"} -> Order is PLACED"
+    ]
+   }
+  ],
+  "models": [
+   {
+    "gemini-3.1-flash-lite": 3
+   },
+   {
+    "gemini-3.1-flash-lite": 1
+   },
+   {}
+  ],
+  "rules": "{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"none\"}\n{\"avoid_allergens\":[],\"diet\":null,\"max_total\":null,\"order\":\"placed\"}\n"
  }
 ]

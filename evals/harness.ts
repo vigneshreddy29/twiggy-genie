@@ -4,9 +4,15 @@ import { openDb } from '../src/db.ts';
 import { modelFromEnv } from '../src/llm.ts';
 
 /** US dollars per million tokens, from Google's price page on 26 December 2026. */
-const PRICES: Record<string, [input: number, output: number]> = {
+export const PRICES: Record<string, [input: number, output: number]> = {
   'gemini-3.5-flash-lite': [0.3, 2.5], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3.6-flash': [0.75, 3.75], 'gemini-3.8-flash': [0.75, 3.75],
 };
+/** How many AI calls each model answered, for a report that shows when the backup stepped in. */
+export function modelCalls(all: (Record<string, number> | undefined)[]): string {
+  const total: Record<string, number> = {};
+  for (const one of all) for (const [name, n] of Object.entries(one ?? {})) total[name] = (total[name] ?? 0) + n;
+  return Object.entries(total).map(([name, n]) => `${name} ${n}`).join(', ') || 'none';
+}
 export interface Turn { events: any[]; text: string; ms: number }
 
 /** Starts a private server with an empty database, or uses the live site when TWIGGY_URL is set. Users are always new and made up. */
@@ -24,8 +30,13 @@ export async function start() {
   }
   const json = { 'content-type': 'application/json' };
   const open = async (profile: object) => {
-    const res = await fetch(`${base}/api/eval/token`, { method: 'POST', headers: json, body: JSON.stringify({ budget: 500, ...profile }) });
-    const headers = { ...json, authorization: `Bearer ${((await res.json()) as { token: string }).token}` };
+    // Genie takes a yes only from a person's own login, so each made-up customer signs in as a guest, like anyone on the site.
+    const guest = () => fetch(`${base}/api/guest`, { method: 'POST', headers: json, body: JSON.stringify({ budget: 500, ...profile }) });
+    let res = await guest();
+    if (res.status === 429) { await new Promise((ready) => setTimeout(ready, Number(res.headers.get('retry-after') ?? 60) * 1000)); res = await guest(); }
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    if (!res.ok || !cookie) throw new Error(`Could not start a guest: ${res.status}`);
+    const headers = { ...json, cookie };
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api${path}`, { headers })).json();
     const say = async (message: string): Promise<Turn> => {
       const began = Date.now();

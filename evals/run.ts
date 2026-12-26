@@ -3,9 +3,9 @@
 // TWIGGY_URL=https://... npm run eval   against the live site
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { PROMPT_VERSION } from '../src/agent.ts';
 import { start } from './harness.ts';
-import { judge, type Intent, type Run, type Verdict } from './judge.ts';
+import { requestReport, type Row } from './report.ts';
+import { judge, type Intent, type Run } from './judge.ts';
 
 const { values: args } = parseArgs({ options: { limit: { type: 'string', default: '40' }, out: { type: 'string', default: 'evals/results' }, wait: { type: 'string', default: '20' }, parallel: { type: 'string', default: '2' }, ids: { type: 'string', default: '' } } });
 const intents = (JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url), 'utf8')) as Intent[])
@@ -29,10 +29,9 @@ async function attempt(intent: Intent) {
   const usage = events.filter((e) => e.type === 'done').map((e) => e.usage);
   const cost = usage.reduce((sum, u) => { const p = PRICES[u.model]; return p ? sum + (u.inputTokens * p[0] + u.outputTokens * p[1]) / 1e6 : sum; }, 0);
   const trace = events.filter((e) => e.type === 'tool').map(({ name, args, ok, summary }) => ({ name, args, ok, summary }));
-  return { run, trace, ms: first.ms, toolCalls: events.filter((e) => e.type === 'tool').length, cost, model: usage[0]?.model as string };
+  return { run, trace, ms: first.ms, toolCalls: events.filter((e) => e.type === 'tool').length, cost, model: usage[0]?.model as string, models: usage.map((u) => u.models as Record<string, number>) };
 }
 
-interface Row extends Verdict { id: number; text: string; city: string; reply: string; toolCalls: number; ms: number; cost: number; model: string; trace?: unknown; error?: string }
 const rows: Row[] = [];
 const waiting = [...intents];
 const runOne = async (intent: Intent) => {
@@ -58,35 +57,7 @@ await Promise.all(Array.from({ length: Number(args.parallel) }, async () => { fo
 await stop();
 rows.sort((a, b) => a.id - b.id);
 
-const answered = rows.filter((r) => !r.error);
-const mean = (pick: (r: Row) => number) => answered.reduce((sum, r) => sum + pick(r), 0) / (answered.length || 1);
-const times = answered.map((r) => r.ms).sort((a, b) => a - b);
-const passed = rows.filter((r) => r.success).length;
-const models = [...new Set(answered.map((r) => r.model))].filter(Boolean);
-const summary = [
-  ['Requests run', `${rows.length} of 40`],
-  ['Task success', `${passed}/${rows.length} (${Math.round((passed / rows.length) * 100)}%)`],
-  ['Requests with a constraint violation', String(rows.filter((r) => r.violations.length).length)],
-  ['Average tool calls', mean((r) => r.toolCalls).toFixed(1)],
-  ['Time to full reply, median / slowest', times.length ? `${(times[Math.floor(times.length / 2)]! / 1000).toFixed(1)} s / ${(times.at(-1)! / 1000).toFixed(1)} s` : 'none'],
-  ['Average cost per request', models.length && models.every((m) => PRICES[m]) ? `$${mean((r) => r.cost).toFixed(5)}` : 'unknown price'],
-  ['Provider errors (counted as failures)', String(rows.length - answered.length)],
-];
-const cell = (text: string) => text.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
-const report = `# Eval results
-
-Run on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC with ${models.join(', ') || 'no model'}, prompt version ${PROMPT_VERSION}. Repeat with \`npm run eval\`.
-
-| Measure | Result |
-|---|---|
-${summary.map(([k, v]) => `| ${k} | ${v} |`).join('\n')}
-
-Success is judged by code from the server's real cart, preview and order, checked against the raw dataset. The AI does not grade itself.
-
-| # | City | Request | Result | Why it failed |
-|---|---|---|---|---|
-${rows.map((r) => `| ${r.id} | ${r.city} | ${cell(r.text)} | ${r.success ? 'Pass' : '**Fail**'} | ${cell([...r.violations, ...r.reasons].join('; '))} |`).join('\n')}
-`;
+const { report, summary } = requestReport(rows, new Date());
 mkdirSync(new URL('.', `file:///${process.cwd().replace(/\\/g, '/')}/${args.out}`), { recursive: true });
 writeFileSync(`${args.out}.md`, report);
 writeFileSync(`${args.out}.json`, JSON.stringify(rows, null, 1));

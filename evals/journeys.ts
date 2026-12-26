@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { PROMPT_VERSION } from '../src/agent.ts';
 import { catalogue } from '../src/catalogue.ts';
-import { start, type Turn } from './harness.ts';
+import { modelCalls, start, type Turn } from './harness.ts';
 
 interface State { cart: any; order: any; turn: Turn; before: any }
 type Check = (s: State) => string | false | undefined;
@@ -58,11 +58,11 @@ both('P8', 'change the quantity', [['order one idli sambar', 'ek idli sambar ord
 const { values: args } = parseArgs({ options: { ids: { type: 'string', default: '' }, parallel: { type: 'string', default: '3' }, out: { type: 'string', default: 'evals/journeys' }, wait: { type: 'string', default: '15' } } });
 const { stop, open } = await start();
 const pause = (s: number) => new Promise((done) => setTimeout(done, s * 1000));
-const rows: { id: string; about: string; success: boolean; problems: string[]; turns: { user: string; genie: string; tools: string[]; ms: number }[]; models: string[]; rules?: string }[] = [];
+const rows: { id: string; about: string; success: boolean; problems: string[]; turns: { user: string; genie: string; tools: string[]; ms: number }[]; models: Record<string, number>[]; rules?: string }[] = [];
 const waiting = JOURNEYS.filter((j) => !args.ids || args.ids.split(',').includes(j.id));
 await Promise.all(Array.from({ length: Number(args.parallel) }, async () => {
   for (let j; (j = waiting.shift());) {
-    const row = { id: j.id, about: j.about, success: true, problems: [] as string[], turns: [] as (typeof rows)[number]['turns'], models: [] as string[], rules: '' };
+    const row = { id: j.id, about: j.about, success: true, problems: [] as string[], turns: [] as (typeof rows)[number]['turns'], models: [] as Record<string, number>[], rules: '' };
     rows.push(row);
     const { get, say } = await open(j.profile);
     try {
@@ -72,7 +72,7 @@ await Promise.all(Array.from({ length: Number(args.parallel) }, async () => {
         const latest = await get('/orders/latest');
         const state: State = { before, turn, cart: await get('/cart'), order: latest.order_id ? latest : null };
         row.turns.push({ user: message, genie: turn.text, ms: turn.ms, tools: turn.events.filter((e) => e.type === 'tool').map((e) => `${e.name} ${JSON.stringify(e.args)} -> ${e.summary}`) });
-        row.models.push(turn.events.find((e) => e.type === 'done')?.usage.model);
+        row.models.push(turn.events.find((e) => e.type === 'done')?.usage.models);
         const { avoid_allergens, diet, max_total } = state.cart.limits;
         row.rules += `${JSON.stringify({ avoid_allergens, diet, max_total, order: state.order?.status === undefined ? 'none' : 'placed' })}\n`;
         for (const check of checks) { const problem = check(state); if (problem) row.problems.push(`"${message}": ${problem}`); }
@@ -95,7 +95,7 @@ mkdirSync(new URL('.', `file:///${process.cwd().replace(/\\/g, '/')}/${args.out}
 writeFileSync(`${args.out}.json`, JSON.stringify(rows, null, 1));
 writeFileSync(`${args.out}.md`, `# Conversations with the real AI
 
-Run on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC, prompt version ${PROMPT_VERSION}. Repeat with \`npm run eval:journeys\`. Passed: **${passed} of ${rows.length}**.
+Run on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC, prompt version ${PROMPT_VERSION}. Repeat with \`npm run eval:journeys\`. Passed: **${passed} of ${rows.length}**. AI calls: ${modelCalls(rows.flatMap((r) => r.models))}.
 
 P1 to P8 are the same conversation in English (E) and Hinglish (H). In ${pairs.filter((r) => !r.problems.some((p) => p.startsWith('saved rules'))).length} of ${pairs.length} pairs the server ended every turn with the same saved allergies, diet, limit and order state.
 
