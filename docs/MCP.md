@@ -68,7 +68,11 @@ A normal order is: search, add to cart, preview, **show the person the preview a
 | `CONFIRMATION_INVALID`, `CONFIRMATION_USED` | The id was invented, belongs to someone else, or was already used |
 | `CONFIRMATION_EXPIRED` | The preview is more than 10 minutes old. Preview again |
 | `HIGH_VALUE_CONFIRMATION_REQUIRED` | The first attempt above ₹2,000. The person must be asked again |
+| `CART_CHANGED`, `GROUP_CHANGED` | The cart, or a group order made in the app, changed after the preview. Preview again |
+| `GROUP_CART` | A group order cannot be edited dish by dish, because each dish belongs to one person |
 | `TOO_MANY_REQUESTS` (HTTP 429) | More than 600 requests a minute from one user. Wait 60 seconds |
+
+Every refusal has a `receipt_id`. Previews and orders have one too. The person can read the full record in the app; see [how receipts work](DECISIONS_AND_GROUPS.md).
 
 An assistant can add an allergy but cannot remove one. Only the person can, in the app.
 

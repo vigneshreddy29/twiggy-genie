@@ -17,8 +17,9 @@ States: NOT STARTED, IMPLEMENTED, LOCALLY VERIFIED, LIVE VERIFIED, BLOCKED. Noth
 | G1 | Streaming replies with a readable tool trace | good to have | U-01 | `src/agent.ts`, `src/app.ts` | `test/agent.test.ts` | Server IMPLEMENTED, screen NOT STARTED |
 | G2 | Remembers preferences, such as "your usual" | good to have | | | | NOT STARTED |
 | G3 | Live order tracking pushed into the chat | good to have | U-01 | | | NOT STARTED |
-| Bonus | Group orders by shared link | part of 30 | D-07 | | | NOT STARTED |
-| Bonus | Hinglish | part of 30 | D-08 | `src/agent.ts` | `test/quality.test.ts` | Partly IMPLEMENTED |
+| Bonus | Group orders by shared link | part of 30 | D-07 | `src/groups.ts`, `src/allocate.ts` | `test/groups.test.ts`, `test/allocate.test.ts` | Server LOCALLY VERIFIED, screen NOT STARTED |
+| Bonus | Hinglish | part of 30 | D-08 | `src/agent.ts`, `src/query.ts` | `test/hinglish.test.ts`, `evals/journeys.md` (P1 to P8) | LOCALLY VERIFIED |
+| Plan | Ranking with reasons, smallest change that would work, decision receipts | supports M2 and M5 | D-01 to D-06 | `src/ranking.ts`, `src/search.ts`, `src/receipts.ts` | `test/ranking.test.ts`, `test/quality.test.ts`, `test/receipts.test.ts` | Server LOCALLY VERIFIED, screen NOT STARTED |
 
 The brief does not split the 30 bonus marks between features. It says a bonus must work live, and that the project total is capped at 100.
 
@@ -30,12 +31,15 @@ The brief does not split the 30 bonus marks between features. It says a bonus mu
 | G1 accounts | LOCALLY VERIFIED | Repeat on the live site |
 | G2A search | LOCALLY VERIFIED | Repeat on the live site |
 | G2B cart and orders | LOCALLY VERIFIED | Race tests on a real PostgreSQL server (`TEST_DATABASE_URL`) |
-| G3 rules are kept | LOCALLY VERIFIED | Group scope is tested with group orders (D-07) |
+| G3 rules are kept | LOCALLY VERIFIED | Repeat on the live site |
 | G4 missing evidence means no | LOCALLY VERIFIED | Repeat on the live site |
 | G5 one approved order | LOCALLY VERIFIED | Race tests on a real PostgreSQL server |
 | G6 real AI | LOCALLY VERIFIED | Repeat on the live site. The free limit of 15 requests a minute is tight for several users at once |
 | G7 MCP | LOCALLY VERIFIED | Repeat with MCP Inspector on the live site. Cursor and Claude Desktop are documented but not tested |
-| G8 to G13 | NOT STARTED | |
+| G8A ranking and recovery | LOCALLY VERIFIED | Repeat on the live site |
+| G8B receipts | LOCALLY VERIFIED | Show them on screen without the screen adding claims of its own (Phase 7) |
+| G8C group orders and Hinglish | LOCALLY VERIFIED | The shared link needs its page (Phase 7) and a live check |
+| G9 to G13 | NOT STARTED | |
 
 ## Trust boundary for consent
 

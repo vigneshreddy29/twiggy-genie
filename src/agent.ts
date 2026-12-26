@@ -32,14 +32,14 @@ const HISTORY = 16;
 
 const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'confirm', 'confirmed', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bilkul',
   'yess', 'yea', 'kardo', 'kardijiye', 'proceed', 'done', 'perfect', 'absolutely', 'definitely', 'pakka', 'sahi']);
-const YES_PHRASES = /\b(sounds|looks|all) good\b|\bgo for it\b|\b(?:kar|mangwa|manga|bhej) do\b/gi;
+const YES_PHRASES = /\b(sounds|looks|all) good\b|\bgo for it\b|\b(?:kar|mangwa|manga|bhej|de) do\b/gi;
 const POLITE = new Set(['please', 'pls', 'place', 'the', 'my', 'order', 'it', 'do', 'go', 'ahead', 'now', 'thanks', 'thank', 'you', 'hai', 'kar', 'karo', 'de', 'dijiye', 'ha', 'bhai', 'yaar', 'chalo']);
 /** The whole message must mean yes. "yes but make it two" is a change, not permission to order. */
 export function isYes(message: string): boolean {
   if (message.includes('?')) return false;
   const text = message.toLowerCase().replace(YES_PHRASES, 'yes');
-  // "do" is also Hindi for two, so "haan do" could be a new quantity. Genie asks again instead of guessing.
-  if (/\b(?:haan|han|haa|ha|ji|hai)\s+do\b/.test(text)) return false;
+  // "do" is also Hindi for two: "do kar do" means "make it two". Unless it is plainly the English verb, Genie asks again.
+  if (/\bdo\b/.test(text.replace(/\bdo (?:it|place)\b|\b(?:yes|sure|okay|please) do\s*[.!]*$/g, ''))) return false;
   const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.some((w) => YES.has(w)) && words.every((w) => YES.has(w) || POLITE.has(w));
 }

@@ -38,9 +38,9 @@ test('diet said about the person or the whole order', () => {
     for (const m of [english, ...hinglish]) assert.equal(dietIn(m), diet, m);
 });
 test('yes means yes; a condition, a change, a question or a doubt does not', () => {
-  for (const m of ['haan', 'haan bhai', 'ha kar do', 'theek hai mangwa do', 'chalo theek hai', 'pakka', 'haan ji order karo', 'haan haan', 'bilkul sahi hai'])
+  for (const m of ['haan', 'haan bhai', 'ha kar do', 'theek hai mangwa do', 'chalo theek hai', 'pakka', 'haan ji order karo', 'haan haan', 'bilkul sahi hai', 'haan de do', 'yes do it', 'kar do'])
     assert.equal(isYes(m), true, m);
-  for (const m of ['haan, lekin pehle delivery time batao', 'haan par ek aur add karo', 'haan agar 30 min mein aaye', 'haan do', 'haan ji do', 'haan ek aur', 'ok lekin sasta wala', 'haan kitna time lagega',
+  for (const m of ['haan, lekin pehle delivery time batao', 'haan par ek aur add karo', 'haan agar 30 min mein aaye', 'haan do', 'haan ji do', 'do kar do', 'do order kar do', 'haan do kar do', 'theek hai do', 'do mangwa do', 'haan ek aur', 'ok lekin sasta wala', 'haan kitna time lagega',
     'nahi', 'nahi haan', 'haan mat karo', 'mat karo', 'abhi nahi', 'ruko', 'ha', 'ha ha', 'shayad', 'bhai', 'budget same'])
     assert.equal(isYes(m), false, m);
 });
