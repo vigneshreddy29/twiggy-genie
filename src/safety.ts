@@ -9,6 +9,9 @@ export type Compatibility = 'compatible' | 'incompatible' | 'unverified';
 export interface Block { code: BlockCode; reason: string; source: string }
 export interface Verdict { ok: boolean; state: Compatibility; blocks: Block[] }
 
+/** Raise this when any rule in this file changes, so old receipts say which rules they used. */
+export const RULES_VERSION = 1;
+
 /** Higher is stricter: each diet allows only what the one before it allows. */
 export const STRICTNESS: Record<Diet, number> = { nonveg: 0, eggetarian: 1, veg: 2, jain: 3 };
 export const stricter = (a: Diet, b: Diet | null | undefined): Diet => (b && STRICTNESS[b] > STRICTNESS[a] ? b : a);

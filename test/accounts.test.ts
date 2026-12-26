@@ -145,7 +145,7 @@ test('accounts, carts, requirements and orders survive a restart', async () => {
     assert.deepEqual([cart.items[0]!.quantity, cart.limits.avoid_allergens], [2, ['peanut']]);
     assert.equal((await trackOrder(disk, user)).order_id, order.order_id);
     await refuses(changeCart(disk, await person(disk, { allergens: ['nuts'] }), { dish_id: upma }), 'ALLERGEN_BLOCKED');
-    assert.equal((await disk.query('SELECT version FROM migrations')).length, 2, 'migrations ran once each');
+    assert.equal((await disk.query('SELECT version FROM migrations')).length, MIGRATIONS.length, 'migrations ran once each');
     await disk.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -11,12 +11,13 @@ import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import type { Model } from './llm.ts';
 import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
-import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder } from './orders.ts';
+import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
+import { listReceipts } from './receipts.ts';
 import { getMenu } from './search.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
-  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404,
+  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404,
   INVALID_DIET: 400, INVALID_CITY: 400, INVALID_INPUT: 400, TOO_MANY_REQUESTS: 429,
 };
 
@@ -192,6 +193,9 @@ export function createApp(db: Db, model?: Model) {
     }
   });
 
+  // Only the owner's own receipts. Someone else's id looks the same as one that does not exist.
+  api.get('/receipts', async (_req, res) => { res.json(await listReceipts(db, me(res))); });
+  api.get('/receipts/:id', async (req, res) => { res.json(await getReceipt(db, me(res), req.params.id)); });
   api.post('/orders/preview', async (_req, res) => { res.json(await previewOrder(db, me(res))); });
   api.post('/orders', async (req, res) => {
     const body = parse(z.object({ confirmation_id: z.string(), acknowledge_high_value: z.boolean().optional() }), req.body);

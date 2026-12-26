@@ -104,7 +104,20 @@ ALTER TABLE carts DROP COLUMN avoid_allergens, DROP COLUMN max_total, DROP COLUM
 ALTER TABLE tokens DROP CONSTRAINT tokens_kind_check;
 ALTER TABLE tokens ADD CONSTRAINT tokens_kind_check CHECK (kind IN ('session','mcp','eval','genie'));
 ALTER TABLE orders ADD COLUMN confirmation_id text UNIQUE;
-ALTER TABLE orders ADD COLUMN consent text;`];
+ALTER TABLE orders ADD COLUMN consent text;`,
+`CREATE TABLE receipts (
+  id text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation text NOT NULL,
+  outcome text NOT NULL,
+  order_id text,
+  body jsonb NOT NULL,
+  digest text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX receipts_by_user ON receipts (user_id, created_at DESC);
+CREATE INDEX receipts_by_order ON receipts (order_id) WHERE order_id IS NOT NULL;
+ALTER TABLE previews ADD COLUMN receipt_id text;`];
 
 async function migrate(sql: Script): Promise<void> {
   await sql.query('CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');

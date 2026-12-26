@@ -6,7 +6,8 @@ import { changeCart, readCart } from '../src/cart.ts';
 import { catalogue } from '../src/catalogue.ts';
 import { openDb } from '../src/db.ts';
 import { AppError } from '../src/errors.ts';
-import { cancelOrder, HIGH_VALUE, placeOrder, previewOrder } from '../src/orders.ts';
+import { cancelOrder, placeOrder, previewOrder } from '../src/orders.ts';
+import { HIGH_VALUE } from '../src/receipts.ts';
 import { LABELLED } from '../src/safety.ts';
 import { createUser, updateProfile, type User } from '../src/users.ts';
 

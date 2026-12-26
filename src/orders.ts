@@ -3,11 +3,11 @@ import { assertLimits, clearCart, readCart, type Cart } from './cart.ts';
 import { catalogue, DATA_VERSION } from './catalogue.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
+import { HIGH_VALUE, LIMITATIONS, readReceipt, saveCancellation, saveReceipt, traced } from './receipts.ts';
 import { checkDish } from './safety.ts';
 import { eaterOf } from './search.ts';
 import { lockUser, type TokenKind, type User } from './users.ts';
 
-export const HIGH_VALUE = 2000;
 const PREVIEW_MINUTES = 10;
 
 /**
@@ -73,34 +73,30 @@ function receipt(user: User, cart: Cart) {
   return checks;
 }
 
-/** Shown with every preview, because a passed check is not a promise about a real kitchen. */
-const LIMITATIONS = [
-  'Checks use the data restaurants gave us. It does not cover shared kitchens or cross-contact.',
-  'Delivery is simulated.',
-];
-
-export function previewOrder(db: Db, who: User) {
-  return db.tx(async (sql) => {
+export const previewOrder = (db: Db, who: User) => traced(db, who, 'preview_order', {}, () => db.tx(async (sql) => {
     const user = await lockUser(sql, who.id);
     const cart = await readCart(sql, user);
     assertOrderable(user, cart);
     const id = `cnf_${randomBytes(16).toString('base64url')}`;
     const expires = new Date(Date.now() + PREVIEW_MINUTES * 60_000);
-    await sql.query('INSERT INTO previews (id, user_id, fingerprint, expires_at) VALUES ($1,$2,$3,$4)',
-      [id, user.id, fingerprint(user, cart), expires]);
+    const receiptId = await saveReceipt(sql, user, cart, 'preview_order', 'awaiting_confirmation', { consent: 'not_given_yet' });
+    await sql.query('INSERT INTO previews (id, user_id, fingerprint, expires_at, receipt_id) VALUES ($1,$2,$3,$4,$5)',
+      [id, user.id, fingerprint(user, cart), expires, receiptId]);
     return {
-      confirmation_id: id, expires_at: expires.toISOString(),
+      confirmation_id: id, receipt_id: receiptId, expires_at: expires.toISOString(),
       restaurant_id: cart.restaurant_id!, restaurant_name: cart.restaurant_name!,
       items: cart.items, total: cart.total, eta_minutes: cart.eta_minutes!, address: user.address,
       over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
       safety_receipt: receipt(user, cart), limitations: LIMITATIONS,
       next_step: 'Show this to the user and wait for a clear yes before calling place_order.',
     };
-  });
-}
+  }));
 
 /** Locking the cart row makes simultaneous calls wait in line, so one confirmation can create only one order. */
-export async function placeOrder(db: Db, who: User, confirmationId: string, acknowledgeHighValue = false, via: TokenKind = 'mcp') {
+export const placeOrder = (db: Db, who: User, confirmationId: string, acknowledgeHighValue = false, via: TokenKind = 'mcp') =>
+  traced(db, who, 'place_order', { acknowledge_high_value: acknowledgeHighValue }, () => commitOrder(db, who, confirmationId, acknowledgeHighValue, via));
+
+async function commitOrder(db: Db, who: User, confirmationId: string, acknowledgeHighValue: boolean, via: TokenKind) {
   const result = await db.tx(async (sql) => {
     const user = await lockUser(sql, who.id);
     const cart = await readCart(sql, user);
@@ -132,6 +128,8 @@ export async function placeOrder(db: Db, who: User, confirmationId: string, ackn
       await sql.query('INSERT INTO order_items (order_id, dish_id, name, price, quantity) VALUES ($1,$2,$3,$4,$5)',
         [orderId, i.dish_id, i.name, i.price, i.quantity]);
     await sql.query('UPDATE previews SET order_id=$2 WHERE id=$1', [confirmationId, orderId]);
+    // Uses the cart as it was agreed, before it is emptied.
+    await saveReceipt(sql, user, cart, 'place_order', 'committed', { consent: CONSENT[via], order_id: orderId });
     await clearCart(sql, user.id, true);
     return { orderId };
   });
@@ -157,23 +155,31 @@ export async function trackOrder(db: Db, user: User, orderId?: string) {
   const row = await readOrder(db, user, orderId);
   const items = await db.query<{ dish_id: string; name: string; price: number; quantity: number }>(
     'SELECT dish_id, name, price, quantity FROM order_items WHERE order_id=$1 ORDER BY dish_id', [row.id]);
+  const [receipt] = await db.query<{ id: string }>(
+    `SELECT id FROM receipts WHERE order_id=$1 AND outcome IN ('committed','cancelled') ORDER BY created_at DESC LIMIT 1`, [row.id]);
   const history = timeline(row.placed_at, row.cancelled_at);
   return {
     order_id: row.id, status: history.at(-1)!.status, restaurant_name: row.restaurant_name, address: row.address,
-    items, total: row.total, eta_minutes: row.eta_minutes, history, consent: row.consent ?? 'not_recorded',
+    items, total: row.total, eta_minutes: row.eta_minutes, history, consent: row.consent ?? 'not_recorded', receipt_id: receipt?.id ?? null,
   };
 }
 
-export async function cancelOrder(db: Db, user: User, orderId: string) {
+export const cancelOrder = (db: Db, who: User, orderId: string) =>
+  traced(db, who, 'cancel_order', { order_id: orderId }, () => cancel(db, who, orderId));
+
+async function cancel(db: Db, who: User, orderId: string) {
   await db.tx(async (sql) => {
+    const user = await lockUser(sql, who.id);
     const row = await readOrder(sql, user, orderId, true);
     const status = timeline(row.placed_at, row.cancelled_at).at(-1)!.status;
     if (status !== 'PLACED' && status !== 'ACCEPTED')
       throw new AppError('CANNOT_CANCEL', `This order is already ${status}.`, 'Orders can be cancelled only before the kitchen starts preparing.');
     await sql.query('UPDATE orders SET cancelled_at=$2 WHERE id=$1', [orderId, new Date()]);
+    await saveCancellation(sql, user, orderId, status);
   });
-  return trackOrder(db, user, orderId);
+  return trackOrder(db, who, orderId);
 }
+export const getReceipt = (db: Db, who: User, id: string) => readReceipt(db, who, id, fingerprint);
 
 /** After a lost reply: did this confirmation become an order? */
 export async function orderFrom(db: Db, user: User, confirmationId: string) {

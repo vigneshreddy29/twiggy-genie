@@ -4,7 +4,8 @@ import { changeCart, readCart } from './cart.ts';
 import { readLimits, searchFor, type Source } from './constraints.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
-import { cancelOrder, HIGH_VALUE, placeOrder, previewOrder, trackOrder } from './orders.ts';
+import { cancelOrder, placeOrder, previewOrder, trackOrder } from './orders.ts';
+import { HIGH_VALUE } from './receipts.ts';
 import { getMenu } from './search.ts';
 import { PREFERENCES } from './ranking.ts';
 import type { TokenKind, User } from './users.ts';
@@ -32,6 +33,7 @@ const orderOut = z.object({
   items: z.array(z.object({ dish_id: z.string(), name: z.string(), price: z.number(), quantity: z.number() })),
   total: z.number(), eta_minutes: z.number(), history: z.array(z.object({ status, at: z.string() })),
   consent: z.string().describe('How the server learned that the user agreed'),
+  receipt_id: z.string().nullable().describe('The server\'s record of what was checked'),
 });
 const allergens = z.array(z.string().max(40)).max(20)
   .describe('Extra allergens the user mentioned, for example ["peanut"]. Profile allergens always apply without this.');
@@ -153,7 +155,7 @@ export function buildMcpServer(db: Db, user: User, kind: TokenKind): McpServer {
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: z.object({}),
     outputSchema: z.object({
-      confirmation_id: z.string(), expires_at: z.string(), restaurant_id: z.string(), restaurant_name: z.string(),
+      confirmation_id: z.string(), receipt_id: z.string(), expires_at: z.string(), restaurant_id: z.string(), restaurant_name: z.string(),
       items: z.array(cartItem), total: z.number(), eta_minutes: z.number(), address: z.string(),
       over_budget: z.boolean(), needs_second_confirmation: z.boolean(),
       safety_receipt: z.array(z.object({ check: z.string(), result: z.string(), detail: z.string() })), limitations: z.array(z.string()), next_step: z.string(),

@@ -2,6 +2,7 @@ import { catalogue } from './catalogue.ts';
 import { endOrderLimits, readLimits, recordConstraints, type Source, type Stated } from './constraints.ts';
 import type { Db, Sql } from './db.ts';
 import { AppError } from './errors.ts';
+import { traced } from './receipts.ts';
 import { checkDish } from './safety.ts';
 import { eaterOf, showDish, travelMinutes } from './search.ts';
 import { lockUser, type User } from './users.ts';
@@ -43,7 +44,10 @@ export async function clearCart(sql: Sql, userId: string, endLimits = false): Pr
 }
 
 /** Any refusal throws, which undoes the whole change, so a cart is never left half edited. */
-export async function changeCart(db: Db, who: User, change: CartChange, source: Source = 'assistant'): Promise<Cart> {
+export const changeCart = (db: Db, who: User, change: CartChange, source: Source = 'assistant'): Promise<Cart> =>
+  traced(db, who, 'change_cart', change, () => applyChange(db, who, change, source));
+
+async function applyChange(db: Db, who: User, change: CartChange, source: Source): Promise<Cart> {
   await recordConstraints(db, who, change, source);
   return db.tx(async (sql) => {
     const user = await lockUser(sql, who.id);
