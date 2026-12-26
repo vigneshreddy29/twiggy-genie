@@ -127,6 +127,14 @@ test('the server restarts between the preview and "yes": the question is remembe
     db = await openDb('', join(dir, 'pg'));
     app = await serve(db, model);
     assert.equal((await app.http('GET', '/api/chat', token)).body.waiting_for_yes, true);
+    // A cart edit makes that preview stale, so the screen must stop offering a yes, even if the edit is undone.
+    await app.http('POST', '/api/cart', token, { dish_id: 'D0005', quantity: 3, mode: 'set' });
+    assert.equal((await app.http('GET', '/api/chat', token)).body.waiting_for_yes, false);
+    await app.http('POST', '/api/cart', token, { dish_id: 'D0005', quantity: 1, mode: 'set' });
+    assert.equal((await app.http('GET', '/api/chat', token)).body.waiting_for_yes, false);
+    script = [['preview_order', '{}']];
+    await say(app.base, token, 'show me the order again');
+    assert.equal((await app.http('GET', '/api/chat', token)).body.waiting_for_yes, true);
     script = []; // The AI is down as well. Placing a confirmed order must not depend on it.
     await say(app.base, token, 'yes');
     await say(app.base, token, 'yes');

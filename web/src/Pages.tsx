@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type ApiError, api, nice, rupees } from './api.ts';
-import { asError, type Choices, DietAndAllergies, Dish, Problem } from './parts.tsx';
+import { asError, type Choices, DietAndAllergies, Dish, Photo, Problem } from './parts.tsx';
 import { Checks, STAMP } from './Order.tsx';
 import { type Asked, Evidence, Reading, Recovery, Rule } from './Rules.tsx';
 import { PHOTOS } from './photos.ts';
@@ -129,9 +129,10 @@ export function Welcome({ choices, onIn, ended }: { choices: Choices; onIn: () =
     <main><div className="pitch"><h1>Order food by asking. Your rules hold.</h1>
       <p className="lead">Genie suggests. Code checks every dish against your diet, allergies and limits. Nothing is ordered until you approve it.</p>
       <figure className="heard"><blockquote>“Something <u className="wish">spicy</u>, <u className="limit">under ₹300</u>, <u className="never">no peanuts</u>.”</blockquote>
-        <figcaption><dl>{READ.map(([w, type, value, then]) => <div key={w}><dt><Rule type={type} value={value} /></dt><dd>{then}</dd></div>)}</dl></figcaption></figure></div>
+        <figcaption><dl>{READ.map(([w, type, value, then]) => <div key={w}><dt><Rule type={type} value={value} /></dt><dd>{then}</dd></div>)}</dl></figcaption></figure>
+      <div className="spread" aria-hidden="true">{['Masala Dosa', 'Pav Bhaji', 'Rogan Josh', 'Pani Puri', 'Gulab Jamun'].map((d) => <Photo key={d} name={d} />)}</div><Credits /></div>
       <form className="start" onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{mode === 'login' ? 'Log in' : 'Set your rules once'}</h2>
-        {ended && <p className="caution" role="status">Your session ended. Log in to continue; your cart is saved.</p>}
+        {ended && <p className="caution" role="status">Your session ended. Log in to get your cart back. If you were a guest, start new.</p>}
         {mode !== 'login' && <><DietAndAllergies choices={choices} diet={form.diet} allergens={form.allergens} onDiet={(diet) => set({ diet })} onAllergens={(allergens) => set({ allergens })} />
           <div className="pair"><label>City<select value={form.city} onChange={(e) => set({ city: e.target.value })}>{choices.cities.map((c) => <option key={c}>{c}</option>)}</select></label>
             <label>Usual budget, ₹<input type="number" inputMode="numeric" min={1} max={100000} required value={form.budget} onChange={(e) => set({ budget: e.target.value })} /></label></div></>}

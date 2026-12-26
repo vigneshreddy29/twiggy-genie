@@ -177,7 +177,9 @@ export function createApp(db: Db, model?: Model) {
 
   api.get('/chat', async (_req, res) => {
     const { history, pending } = await readChat(me(res).id);
-    res.json({ history, waiting_for_yes: pending !== null });
+    // Offer a yes only while that preview can still be ordered. If it changed or ran out, asking would mislead.
+    const [shown] = pending ? await db.query<{ receipt_id: string }>('SELECT receipt_id FROM previews WHERE id=$1 AND user_id=$2', [pending.confirmation_id, me(res).id]) : [];
+    res.json({ history, waiting_for_yes: Boolean(shown && (await getReceipt(db, me(res), shown.receipt_id)).now === 'awaiting_confirmation') });
   });
   api.delete('/chat', async (_req, res) => {
     await db.query('DELETE FROM chats WHERE user_id=$1', [me(res).id]);

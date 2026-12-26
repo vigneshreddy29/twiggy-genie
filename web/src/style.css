@@ -1,3 +1,5 @@
+@font-face { font-family: "Anek Latin Variable"; src: url(/fonts/anek-latin.woff2) format("woff2"); font-weight: 100 800; font-stretch: 75% 125%; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+20AC, U+2122, U+2212; }
+@font-face { font-family: "Anek Latin Variable"; src: url(/fonts/anek-latin-ext.woff2) format("woff2"); font-weight: 100 800; font-stretch: 75% 125%; font-display: swap; unicode-range: U+100-130, U+134-151, U+154-17E, U+20B9; }
 /*
  * One idea: the order ticket. White paper on a warm counter, one deep green, square corners.
  * The three kinds of requirement look the same everywhere: solid = never relaxed, outlined = a limit, dashed = a preference.
@@ -113,7 +115,7 @@ table { width: 100%; border-collapse: collapse; } th, td { padding: .45rem .75re
 .search { display: flex; gap: .5rem; margin: 1rem 0 .75rem; } .filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.25rem; } .filters button { min-height: 2.5rem; border-color: var(--line); } .filters [aria-pressed=true] { background: var(--leaf); border-color: var(--green); color: var(--green); font-weight: 600; }
 .results { transition: opacity .15s; } .results.loading { opacity: .5; } .place { margin-top: 2.25rem; } .place header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; } .place header p { margin: .1rem 0 0; } .place header .link { white-space: nowrap; }
 .shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; } .shelf .dish { display: flex; flex-direction: column; gap: .5rem; border: 0; padding: 0; } .shelf .photo { width: 100%; height: auto; aspect-ratio: 4 / 3; } .shelf .grow { flex: 1; width: 100%; } .shelf .add { max-width: none; width: 100%; } .shelf .add > button { width: 100%; } .shelf .evidence { order: 1; width: 100%; } .shelf .add { order: 2; margin-top: auto; }
-.credits { margin-top: 3rem; } .credits ul { columns: 2; }
+.credits { margin-top: 3rem; } .pitch .credits { margin-top: .75rem; } .credits ul { columns: 2; }
 
 /* Review */
 .checkout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem clamp(1.5rem, 4vw, 4rem); max-width: 70rem; margin: 0 auto; padding: var(--gap) var(--gap) 5rem; align-items: start; } .checkout > header, .invalid { grid-column: 1 / -1; } .checkout > header h1 { margin: .25rem 0 0; }
@@ -133,7 +135,8 @@ table { width: 100%; border-collapse: collapse; } th, td { padding: .45rem .75re
 .front main { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(20rem, 27rem); gap: clamp(2rem, 6vw, 6rem); align-items: center; max-width: 76rem; margin: 0 auto; padding: clamp(1.5rem, 6vh, 5rem) var(--gap); }
 .pitch h1 { font-size: clamp(2.125rem, 1.4rem + 2.4vw, 3.25rem); max-width: 13em; margin-bottom: 1rem; }
 .heard { margin: 2.25rem 0 0; } blockquote { margin: 0 0 1.25rem; font-size: clamp(1.25rem, 1.1rem + .7vw, 1.625rem); font-stretch: 105%; line-height: 1.35; }
-blockquote u { text-decoration: none; padding-bottom: .1rem; border-bottom: 2px solid var(--green); } blockquote .never { background: var(--green); color: #fff; padding: 0 .35rem; border-radius: var(--r); } blockquote .wish { border-bottom: 2px dashed var(--edge); }
+.spread { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin-top: 2rem; } .spread .photo { width: 100%; height: auto; aspect-ratio: 1; }
+blockquote u { text-decoration: none; padding-bottom: .1rem; border-bottom: 2px solid var(--green); } blockquote .never { white-space: nowrap; background: var(--green); color: #fff; padding: 0 .35rem; border-radius: var(--r); } blockquote .wish { border-bottom: 2px dashed var(--edge); }
 .heard dl div { display: grid; grid-template-columns: 9.5rem 1fr; gap: 1rem; align-items: baseline; padding: .6rem 0; border-top: 1px solid var(--line); }
 .start { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--green); padding: 1.5rem; } .start h2 { margin-bottom: 1rem; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; } .start > p:last-child { margin: .75rem 0 0; }
 
@@ -160,6 +163,7 @@ blockquote u { text-decoration: none; padding-bottom: .1rem; border-bottom: 2px 
   .bench { grid-template-columns: minmax(0, 1fr); } .bench > article { min-height: 0; scroll-margin-top: 4rem; } .steps li { grid-template-columns: minmax(0, 1fr); } .bench > ul { border-right: 0; } .bench > ul button { flex-direction: row; justify-content: space-between; gap: 1rem; } .spans summary { grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; } .spans .bar { grid-column: 1 / -1; grid-row: 2; height: .4rem; } .spans summary > :last-child { grid-row: 3; grid-column: 1 / -1; text-align: left; } .wire { grid-template-columns: minmax(0, 1fr); } .credits ul { columns: 1; }
 }
 @media (max-width: 34rem) {
+  .pitch .spread, .pitch .credits { display: none; }
   .ideas { grid-template-columns: minmax(0, 1fr); } .dish { gap: .25rem .75rem; } .dish .photo { width: 4.75rem; height: 4.75rem; } .dish.first .photo { width: 6rem; height: 6rem; } .dish .add { grid-column: 2 / -1; text-align: left; max-width: none; }
   .shelf { grid-template-columns: minmax(0, 1fr); } .shelf .dish { display: grid; } .shelf .evidence { order: 3; } .shelf .dish .photo { width: 6rem; height: 6rem; } .shelf .add > button { width: auto; min-width: 7rem; }
   .change { flex-direction: column; } .change .photo { width: 100%; height: 9rem; } .invalid { flex-direction: column; align-items: stretch; } .heard dl div { grid-template-columns: 1fr; gap: .25rem; } .states { grid-template-columns: 1fr; } .start { padding: 1.15rem; } .status { flex-wrap: wrap; } .lab .top .muted { display: none; } .front .top { flex-wrap: nowrap; }

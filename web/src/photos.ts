@@ -1,2 +1,46 @@
-/** Pictures of each kind of dish, with the credit its licence asks for. Kept in web/public/dishes. */
-export const PHOTOS: Record<string, { file: string; author: string; licence: string; page: string }> = {};
+/**
+ * Pictures of each kind of dish, with the credit its licence asks for. Kept in web/public/dishes, resized to 500 pixels.
+ * A dish without a photo of that same dish is left out on purpose: a wrong picture could mislead someone with an allergy.
+ */
+export const PHOTOS: Record<string, { file: string; author: string; licence: string; page: string }> = {
+  'Mysore Masala Dosa': { file: 'mysore-masala-dosa.jpg', author: 'Sunnya343', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Mysore_masala_dosa_in_Mysuru,_July_2013.jpg' },
+  'Chettinad Chicken': { file: 'chettinad-chicken.jpg', author: 'M N Swarna', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Chettinad_Chicken_Fry-Home-AndhraPradesh-005.jpg' },
+  'Rava Upma': { file: 'rava-upma.jpg', author: 'Thamizhpparithi Maari', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:A_photo_of_Upma.jpg' },
+  'Idli Sambar': { file: 'idli-sambar.jpg', author: 'Soumya dey at English Wikipedia', licence: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Idli_Sambar.JPG' },
+  'Medu Vada': { file: 'medu-vada.jpg', author: 'Lubnakarim06', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Medu_Vada.JPG' },
+  'Masala Dosa': { file: 'masala-dosa.jpg', author: 'Yakshitha', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Masala_Dosa_2023.jpg' },
+  'Lemon Rice': { file: 'lemon-rice.jpg', author: 'Radhikapavan', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Chitranna_and_Payasa.jpg' },
+  'Veg Manchurian': { file: 'veg-manchurian.jpg', author: 'Harsha K R from Bangalore, India', licence: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Gobi_Manchurian.jpg' },
+  'Kung Pao Chicken': { file: 'kung-pao-chicken.jpg', author: 'Steven G. Johnson', licence: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Kung-pao-shanghai.jpg' },
+  'Chilli Paneer': { file: 'chilli-paneer.jpg', author: 'Gpkp', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Paneer_Chilli,_Bengaluru_(2026)_02.jpg' },
+  'Schezwan Fried Rice': { file: 'schezwan-fried-rice.jpg', author: 'Thamizhpparithi Maari', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Schezwan_fried_rice.jpg' },
+  'Egg Fried Rice': { file: 'egg-fried-rice.jpg', author: 'ProjectManhattan', licence: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Egg_fried_rice.jpg' },
+  'Veg Hakka Noodles': { file: 'veg-hakka-noodles.jpg', author: 'Farhana Sayyed', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Hakka_Noodles_Veg.jpg' },
+  'Paneer Biryani': { file: 'paneer-biryani.jpg', author: 'Kasyap', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Panner_Vegetable_Hyderabad_Biryani.jpg' },
+  'Egg Biryani': { file: 'egg-biryani.jpg', author: 'Ravi Dwivedi', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Hyderabadi_egg_biryani.jpg' },
+  'Veg Dum Biryani': { file: 'veg-dum-biryani.jpg', author: 'Phadke09', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Vegetable_Biryani_IMG_001.jpg' },
+  'Mutton Biryani': { file: 'mutton-biryani.jpg', author: 'Bhaskaranaidu', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Mutton_biryani.JPG' },
+  'Hyderabadi Chicken Biryani': { file: 'hyderabadi-chicken-biryani.jpg', author: 'Garrett Ziegler from New York, United States', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Hyderabadi_Chicken_Biryani.jpg' },
+  'Pav Bhaji': { file: 'pav-bhaji.jpg', author: 'Rupali Banarase', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Bambayya_Pav_bhaji.jpg' },
+  'Vada Pav': { file: 'vada-pav.jpg', author: 'Rutvi Mistry', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Vada_Pav-Indian_street_food.JPG' },
+  'Pani Puri': { file: 'pani-puri.jpg', author: 'Sruthi612', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Pani_Puri1.JPG' },
+  'Dabeli': { file: 'dabeli.jpg', author: 'Kanikatwl', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Daabeli.JPG' },
+  'Bhel Puri': { file: 'bhel-puri.jpg', author: 'Barry Pousman from New York, NY', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Behael_Puri_(6105489342).jpg' },
+  'Chicken Kathi Roll': { file: 'chicken-kathi-roll.jpg', author: 'kspoddar', licence: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Kathiroll.jpg' },
+  'Paneer Tikka Salad': { file: 'paneer-tikka-salad.jpg', author: 'Shikharkrati3119', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Home_made_Paneer_Tikka_prepared_in_air_frier.jpg' },
+  'Millet Khichdi': { file: 'millet-khichdi.jpg', author: 'Rpande', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Dall_Khichdi.jpg' },
+  'Rasmalai': { file: 'rasmalai.jpg', author: 'Shaharbano', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Ras_Malai_2.JPG' },
+  'Peanut Chikki': { file: 'peanut-chikki.jpg', author: 'Zeel Patel', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Peanut_Chikki.JPG' },
+  'Gulab Jamun': { file: 'gulab-jamun.jpg', author: 'Sapra5379', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Gulab-jamun-wallpaper-1.jpg' },
+  'Chocolate Brownie': { file: 'chocolate-brownie.jpg', author: 'Ɱ', licence: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Chocolatebrownie.JPG' },
+  'Jeera Rice': { file: 'jeera-rice.jpg', author: 'Sonia Goyal', licence: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Jeera-rice.JPG' },
+  'Chole Bhature': { file: 'chole-bhature.jpg', author: 'Dheerajk88', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Chole_Bhature_from_Nagpur.JPG' },
+  'Dal Makhani': { file: 'dal-makhani.jpg', author: 'Radhikamprabhu82', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Punjabi_style_Dal_Makhani.jpg' },
+  'Aloo Paratha': { file: 'aloo-paratha.jpg', author: 'Nithyasrm', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Triangle_paratha_(cropped).JPG' },
+  'Rogan Josh': { file: 'rogan-josh.jpg', author: 'Spice Eats', licence: 'CC BY 3.0', page: 'https://commons.wikimedia.org/wiki/File:Rogan_Josh_Kashmiri.jpg' },
+  'Butter Chicken': { file: 'butter-chicken.jpg', author: 'Yuvraj Singh 97', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Butter_Chicken_%26_Butter_Naan_-_Home_-_Chandigarh_-_India_-_0006.jpg' },
+  'Paneer Butter Masala': { file: 'paneer-butter-masala.jpg', author: 'Charvi Kakwani', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Paneer_Makhani_Veggie.jpeg' },
+  'Kadai Paneer': { file: 'kadai-paneer.jpg', author: 'Yummy O Yummy', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Kadai_Paneer_(15913018051).jpg' },
+  'Veg Thali (Coastal)': { file: 'veg-thali-coastal.jpg', author: 'GracinhaMarco Abundo', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Vegetarian_Curry.jpeg' },
+  'Prawn Curry': { file: 'prawn-curry.jpg', author: 'DreamyFlutura11', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Prawn_and_okra_curry.jpg' },
+};

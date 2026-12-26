@@ -44,6 +44,8 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   }, [refresh]);
   // An outside assistant can change the same cart, so look again when the person comes back.
   useEffect(() => { const back = () => void refresh(); window.addEventListener('focus', back); return () => window.removeEventListener('focus', back); }, [refresh]);
+  // After a reload there is no preview here to follow, so ask the server whether the question still stands.
+  useEffect(() => { if (waiting && !preview) api('GET', '/chat').then((c) => setWaiting(c.waiting_for_yes), () => {}); }, [version, waiting, preview]);
   const moving = data?.order && !['DELIVERED', 'CANCELLED'].includes(data.order.status);
   useEffect(() => {
     if (!moving) return;
