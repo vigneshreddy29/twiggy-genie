@@ -1,4 +1,5 @@
 import { catalogue, type Dish, type Restaurant } from './catalogue.ts';
+import type { Preference } from './ranking.ts';
 
 export const words = (text: string) =>
   text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
@@ -11,6 +12,12 @@ const known = new Set([...foodWords, ...catalogue.restaurants.flatMap((r) => wor
 const FILLER = new Set(words(`a an the some something any my me i we us want need get give order bring find show food foods dish dishes
   meal meals lunch dinner breakfast snack item items option options good best nice tasty please for with and or in of on to from
   restaurant restaurants place near nearby khana kuch chahiye mujhe`));
+
+/** Words that say what matters most. They change the order of results, not which dishes are allowed. */
+const PREFER: Record<string, Preference> = {
+  cheap: 'cheapest', cheapest: 'cheapest', cheaper: 'cheapest', sasta: 'cheapest',
+  fast: 'fastest', fastest: 'fastest', quick: 'fastest', quickest: 'fastest', jaldi: 'fastest', best: 'best_rated', tastiest: 'best_rated',
+};
 
 /** Several names for one thing. Any of the listed words may match. */
 const SAME: Record<string, string[]> = {
@@ -47,7 +54,7 @@ export interface Understood {
   terms: { said: string; any: string[] }[];
   corrected: Record<string, string>;
   unknown: string[];
-  veg: boolean; jain: boolean; spicy: boolean; mild: boolean;
+  veg: boolean; jain: boolean; spicy: boolean; mild: boolean; prefer?: Preference;
 }
 
 /** Turns free text into something exact. No AI here, so outside assistants benefit too. */
@@ -58,6 +65,7 @@ export function understand(text: string): Understood {
     else if (word === 'jain') result.jain = true;
     else if (word === 'spicy' || word === 'teekha' || word === 'hot') result.spicy = true;
     else if (word === 'mild' || word === 'light') result.mild = true;
+    else if (PREFER[word]) result.prefer = PREFER[word];
     else if (FILLER.has(word)) continue;
     else if (SAME[word]) result.terms.push({ said: word, any: SAME[word] });
     else if (known.has(word)) result.terms.push({ said: word, any: [word] });

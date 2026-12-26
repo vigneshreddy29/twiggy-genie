@@ -67,11 +67,12 @@ const POLICY = `You are Genie, the food ordering assistant of Twiggy, a delivery
 ASK OR ACT
 - Ask exactly one short question, and call no tool, when the request gives no dish, cuisine, meal type, taste or limit ("something nice"), or refers to something that does not exist yet ("make it two" with an empty cart).
 - Otherwise act with sensible defaults and say what you assumed. Quantity is 1 unless stated; "for two" means quantity 2.
-- "Order", "get me", "I'll have", "for two" and a dish or meal with a quantity are requests to order: pick the best match, call add_to_cart, then preview_order, all in this turn. The user still has to say yes, so do not ask first. When user_asked_to_order is true and a search finds matches, never answer with a list or ask which one: choose.
+- "Order", "get me", "I'll have", "for two" and a dish or meal with a quantity are requests to order: pick "best_match" unless the user asked for something else, call add_to_cart, then preview_order, all in this turn. The user still has to say yes, so do not ask first. When user_asked_to_order is true and a search finds matches, never answer with a list or ask which one: choose.
+- When you recommend a dish, you may give a reason, but only one from "why".
 - Otherwise the user is browsing: name up to 3 real dishes from the results with price and restaurant. Do not ask what kind they want when you already have results.
 
 SEARCHING
-- Turn words into filters: "under 300" = max_price 300 and max_total 300 when adding, "in 30 minutes" = max_eta_minutes 30, "light" = max_spice 1, "veg only" = diet veg.
+- Turn words into filters: "under 300" = max_price 300 and max_total 300 when adding, "in 30 minutes" = max_eta_minutes 30, "light" = max_spice 1, "veg only" = diet veg, "cheap" = prefer cheapest, "quick" = prefer fastest.
 - Pass max_total only when the user states a limit; their usual budget is not a limit.
 - If nothing is found, do not search again. Give the reason from "explanation", then offer one or two dishes from "alternatives" by name with price, or the smallest change from "closest" with its real number. Never offer only a cuisine. Let the user choose. Never add a substitute the user did not agree to, and never say a different restaurant is the one they named.
 
@@ -108,10 +109,10 @@ function summarise(name: string, ok: boolean, data: any): string {
 export function compact(name: string, data: any): string {
   const brief = (d: any) => ({ dish_id: d.dish_id, name: d.name, price: d.price, spice: d.spice_level, veg: d.veg_type, eta: d.eta_minutes, rating: d.rating });
   if (name === 'search_restaurants' && data.total)
-    return JSON.stringify({ total: data.total, spelling: data.spelling, restaurants: data.restaurants.slice(0, 5).map((r: any) => ({
+    return JSON.stringify({ total: data.total, spelling: data.spelling, best_match: { dish_id: data.ranking.first_dish_id, why: data.ranking.why_first }, restaurants: data.restaurants.slice(0, 5).map((r: any) => ({
       restaurant_id: r.restaurant_id, name: r.name, cuisine: r.cuisine, rating: r.rating, dishes: r.dishes.slice(0, 3).map(brief) })) });
   if (name === 'search_restaurants')
-    return JSON.stringify({ total: 0, explanation: data.explanation, closest: data.closest, cheapest: data.cheapest?.dish_id, alternatives: data.alternatives.map((d: any) => ({ ...brief(d), restaurant: d.restaurant_name })), similar_restaurants: data.similar_restaurants });
+    return JSON.stringify({ total: 0, explanation: data.explanation, closest: data.closest.map((c: any) => ({ change: c.change, from: c.from, to: c.to, impact: c.impact, dish: c.dish.name, price: c.dish.price, eta: c.dish.eta_minutes, restaurant: c.dish.restaurant_name })), cheapest: data.cheapest?.dish_id, alternatives: data.alternatives.map((d: any) => ({ ...brief(d), restaurant: d.restaurant_name })), similar_restaurants: data.similar_restaurants });
   if (name === 'get_menu') {
     const blocked = data.dishes.filter((d: any) => !d.can_order);
     return JSON.stringify({ restaurant_id: data.restaurant_id, name: data.name, is_open: data.is_open, delivers_to_you: data.delivers_to_you,

@@ -2,11 +2,12 @@ import { catalogue, cleanDescription, type Dish, type Restaurant } from './catal
 import { AppError } from './errors.ts';
 import { checkDish, normaliseAllergens, stricter, type BlockCode, type Diet, type Eater } from './safety.ts';
 import { matches as fits, understand, words, type Understood } from './query.ts';
+import { rank, WEIGHTS, type Preference } from './ranking.ts';
 import type { User } from './users.ts';
 
 export interface Filters {
   query?: string; cuisine?: string; veg_only?: boolean; max_price?: number; min_rating?: number;
-  max_eta_minutes?: number; min_spice?: number; max_spice?: number; avoid_allergens?: string[]; limit?: number;
+  max_eta_minutes?: number; min_spice?: number; max_spice?: number; avoid_allergens?: string[]; limit?: number; prefer?: Preference;
 }
 const RIDER_KMH = 25;
 
@@ -57,25 +58,36 @@ function scan(user: User, f: Filters, query: Understood, eater: Eater) {
   return { matches, closed: [...closed], blocked: { ...blocked, ...(example && { example }) } };
 }
 
-const LOOSEN = {
-  max_price: (m: Match[]) => Math.min(...m.map((x) => x.dish.price)),
-  max_eta_minutes: (m: Match[]) => Math.min(...m.map((x) => x.eta)),
-  min_spice: (m: Match[]) => Math.max(...m.map((x) => x.dish.spice_level)),
-  max_spice: (m: Match[]) => Math.min(...m.map((x) => x.dish.spice_level)),
-  min_rating: (m: Match[]) => Math.max(...m.map((x) => x.restaurant.rating)),
-  cuisine: (m: Match[]) => [...new Set(m.map((x) => x.restaurant.cuisine))].sort().join(', '),
+const place = (m: Match) => ({ ...showDish(m.dish), eta_minutes: m.eta, restaurant_id: m.restaurant.id, restaurant_name: m.restaurant.name });
+
+/** The limits a person may choose to change. Diet and allergies are not here, so they can never be offered up. */
+const LOOSEN: Record<string, { code: string; pick: (m: Match) => number; most: boolean; impact: (by: number) => string }> = {
+  max_price: { code: 'PRICE_LIMIT', pick: (m) => m.dish.price, most: false, impact: (by) => `₹${by} more` },
+  max_eta_minutes: { code: 'ETA_LIMIT', pick: (m) => m.eta, most: false, impact: (by) => `${by} minutes longer` },
+  min_spice: { code: 'SPICE_LIMIT', pick: (m) => m.dish.spice_level, most: true, impact: (by) => `${by} spice level${by === 1 ? '' : 's'} milder` },
+  max_spice: { code: 'SPICE_LIMIT', pick: (m) => m.dish.spice_level, most: false, impact: (by) => `${by} spice level${by === 1 ? '' : 's'} hotter` },
+  min_rating: { code: 'RATING_LIMIT', pick: (m) => m.restaurant.rating, most: true, impact: (by) => `restaurant rated ${by} lower` },
 };
 
-/** When nothing fits: which single limit, changed as little as possible, would give a result? Never diet or allergy. */
+/** When nothing fits: which single limit, changed as little as possible, would give a real dish? Every other rule still holds. */
 function closestOptions(user: User, f: Filters, query: Understood, eater: Eater) {
   const active: Filters = { ...f, ...(query.spicy && f.min_spice === undefined && { min_spice: 3 }), ...(query.mild && f.max_spice === undefined && { max_spice: 1 }) };
   const relaxed = { ...query, spicy: false, mild: false };
-  return (Object.keys(LOOSEN) as (keyof typeof LOOSEN)[]).flatMap((change) => {
-    if (active[change] === undefined) return [];
-    const { matches } = scan(user, { ...active, [change]: undefined }, relaxed, eater);
+  const without = (change: string) => scan(user, { ...active, [change]: undefined }, relaxed, eater).matches;
+  const numbers = Object.entries(LOOSEN).flatMap(([change, { code, pick, most, impact }]) => {
+    const from = active[change as keyof Filters] as number | undefined;
+    if (from === undefined) return [];
+    const matches = without(change);
     if (!matches.length) return [];
-    return [{ change, from: String(active[change]), to: String(LOOSEN[change](matches)) }];
+    const to = (most ? Math.max : Math.min)(...matches.map(pick));
+    const best = rank(matches.filter((m) => pick(m) === to), 'balanced').ranked[0]!;
+    return [{ change, code, from: String(from), to: String(to), impact: impact(Math.round(Math.abs(to - from) * 10) / 10), dish: place(best) }];
   });
+  if (!active.cuisine) return numbers;
+  const others = rank(without('cuisine'), 'balanced').ranked;
+  if (!others.length) return numbers;
+  const to = [...new Set(others.map((m) => m.restaurant.cuisine))].sort().join(', ');
+  return [...numbers, { change: 'cuisine', code: 'CUISINE_LIMIT', from: active.cuisine, to, impact: 'a different cuisine', dish: place(others[0]!) }];
 }
 
 /** Real dishes to offer when the one asked for is not there. Price, time, spice, diet and allergies still apply. */
@@ -86,8 +98,7 @@ function alternativesTo(user: User, f: Filters, query: Understood, eater: Eater)
   return scan(user, { ...f, cuisine: undefined }, { ...query, terms: [] }, eater).matches
     .sort((a, b) => closeness(b) - closeness(a) || b.dish.rating - a.dish.rating || a.dish.price - b.dish.price || (a.dish.id < b.dish.id ? -1 : 1))
     .filter((m) => { const name = m.dish.name.replace(/ \(.*\)$/, ''); return !seen.has(name) && seen.add(name); })
-    .slice(0, 3)
-    .map((m) => ({ ...showDish(m.dish), eta_minutes: m.eta, restaurant_id: m.restaurant.id, restaurant_name: m.restaurant.name }));
+    .slice(0, 3).map(place);
 }
 
 /** For a dead end only: nothing fits the price, not even another dish, so show the smallest price that would. */
@@ -95,7 +106,7 @@ function cheapestFor(user: User, f: Filters, query: Understood, eater: Eater) {
   if (f.max_price === undefined) return null;
   const { matches } = scan(user, { ...f, cuisine: undefined, max_price: undefined }, { ...query, terms: [] }, eater);
   const m = matches.sort((a, b) => a.dish.price - b.dish.price || b.dish.rating - a.dish.rating || (a.dish.id < b.dish.id ? -1 : 1))[0];
-  return m ? { ...showDish(m.dish), eta_minutes: m.eta, restaurant_id: m.restaurant.id, restaurant_name: m.restaurant.name } : null;
+  return m ? place(m) : null;
 }
 
 /** The reason in plain words, built only from counted facts, so no assistant has to guess it. */
@@ -109,6 +120,19 @@ function explain(user: User, query: Understood, found: ReturnType<typeof scan>, 
   return `No open restaurant in ${user.city} has this.`;
 }
 
+/** The same facts for programs: a code, how many dishes it stopped, and which data field decided it. */
+function reasonCodes(query: Understood, found: ReturnType<typeof scan>, closest: { code: string; change: string; from: string }[]) {
+  const { ALLERGEN_BLOCKED, ALLERGEN_UNVERIFIABLE, DIET_BLOCKED } = found.blocked;
+  return [
+    { code: 'ALLERGEN_BLOCKED', count: ALLERGEN_BLOCKED, source: 'dish.allergens, dish.name' },
+    { code: 'ALLERGEN_UNVERIFIABLE', count: ALLERGEN_UNVERIFIABLE, source: 'not recorded in the data' },
+    { code: 'DIET_BLOCKED', count: DIET_BLOCKED, source: 'dish.veg_type, dish.jain_friendly' },
+    { code: 'RESTAURANT_CLOSED', count: found.closed.length, source: 'restaurant.is_open' },
+    { code: 'NOT_ON_ANY_MENU', count: query.unknown.length, source: `asked for: ${query.unknown.join(' ')}` },
+    ...closest.map((c) => ({ code: c.code, count: 1, source: `asked for: ${c.change} ${c.from}` })),
+  ].filter((r) => r.count > 0);
+}
+
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
 export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const query = understand(f.query ?? '');
@@ -118,15 +142,18 @@ export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const result = scan(user, f, query, eater);
   const { matches, closed, blocked } = result;
 
-  const found = [...Map.groupBy(matches, (m) => m.restaurant)].map(([r, group]) => {
-    group.sort((a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price || (a.dish.id < b.dish.id ? -1 : 1));
+  // Everything above decided what is allowed. From here on only the order can change.
+  const preference = f.prefer ?? query.prefer ?? 'balanced';
+  const { ranked, why } = rank(matches, preference);
+  // Grouping keeps the order, so the restaurant with the best dish comes first.
+  const found = [...Map.groupBy(ranked, (m) => m.restaurant)].map(([r, group]) => {
     return {
       restaurant_id: r.id, name: r.name, cuisine: r.cuisine, description: cleanDescription(r).text,
       rating: r.rating, open_hours: r.open_hours, travel_minutes: travelMinutes(r, user),
       eta_minutes: Math.min(...group.map((m) => m.eta)), match_count: group.length,
       dishes: group.slice(0, 5).map((m) => ({ ...showDish(m.dish), eta_minutes: m.eta })),
     };
-  }).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes || (a.restaurant_id < b.restaurant_id ? -1 : 1));
+  });
 
   const local = catalogue.restaurants.filter((r) => r.city === user.city);
   const similar = found.length ? [] : local.filter((r) => r.is_open)
@@ -139,8 +166,10 @@ export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const overLimit = cheapest ? ` The cheapest dish this user can have is ${cheapest.name} for ₹${cheapest.price} from ${cheapest.restaurant_name}, which is above the ₹${f.max_price} limit.` : '';
   return {
     city: user.city, total: found.length, restaurants: found.slice(0, f.limit ?? 8),
+    ranking: { preference, weights: WEIGHTS[preference], first_dish_id: ranked[0]?.dish.id ?? null, why_first: why },
     blocked, closed_restaurants: closed,
     explanation: found.length ? '' : explain(user, query, result, closest) + overLimit,
+    reasons: found.length ? [] : reasonCodes(query, result, closest),
     closest, alternatives, cheapest,
     similar_restaurants: similar,
     spelling: query.corrected, not_on_any_menu: query.unknown,

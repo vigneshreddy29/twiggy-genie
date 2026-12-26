@@ -1,0 +1,43 @@
+import type { Dish } from './catalogue.ts';
+
+/** What the user cares about most. It changes only the order of results, never which dishes are allowed. */
+export const PREFERENCES = ['balanced', 'cheapest', 'fastest', 'best_rated'] as const;
+export type Preference = (typeof PREFERENCES)[number];
+
+/**
+ * Shares of the score; each row adds up to 1. Someone who says "cheapest" means exactly that, so a stated preference
+ * decides alone and the balanced score only settles ties. Taste is the dish's own rating, the only taste evidence in the data.
+ */
+export const WEIGHTS: Record<Preference, { price: number; eta: number; taste: number }> = {
+  balanced: { price: 0.3, eta: 0.3, taste: 0.4 },
+  cheapest: { price: 1, eta: 0, taste: 0 },
+  fastest: { price: 0, eta: 1, taste: 0 },
+  best_rated: { price: 0, eta: 0, taste: 1 },
+};
+
+interface Candidate { dish: Dish; eta: number }
+const range = (values: number[]) => ({ min: Math.min(...values), max: Math.max(...values) });
+/** Where a value lies between the lowest (0) and highest (1) among the allowed dishes. When all are equal, it cannot tell them apart. */
+const share = (value: number, r: { min: number; max: number }) => (r.max === r.min ? 0 : (value - r.min) / (r.max - r.min));
+
+/** Best first. Equal scores fall back to the balanced score and then the dish id, so the same request always gives the same order. */
+export function rank<T extends Candidate>(allowed: T[], preference: Preference) {
+  if (!allowed.length) return { ranked: [] as (T & { score: number })[], why: [] as string[] };
+  const price = range(allowed.map((c) => c.dish.price));
+  const eta = range(allowed.map((c) => c.eta));
+  const rating = range(allowed.map((c) => c.dish.rating));
+  const scoreWith = (c: T, w: (typeof WEIGHTS)[Preference]) =>
+    w.price * (1 - share(c.dish.price, price)) + w.eta * (1 - share(c.eta, eta)) + w.taste * share(c.dish.rating, rating);
+  const ranked = allowed.map((c) => ({ ...c, score: scoreWith(c, WEIGHTS[preference]), tie: scoreWith(c, WEIGHTS.balanced) }))
+    .sort((a, b) => b.score - a.score || b.tie - a.tie || (a.dish.id < b.dish.id ? -1 : 1));
+
+  const { dish, eta: minutes } = ranked[0]!;
+  const say = (what: string, value: number, best: number, show: (n: number) => string, superlative: string) =>
+    value === best ? `${what} ${show(value)}, the ${superlative} of ${allowed.length} matching dishes` : `${what} ${show(value)}; the ${superlative} is ${show(best)}`;
+  const why = allowed.length === 1 ? ['It is the only dish that matches'] : [
+    say('Price', dish.price, price.min, (n) => `₹${n}`, 'lowest'),
+    say('Arrives in about', minutes, eta.min, (n) => `${n} minutes`, 'fastest'),
+    say('Rated', dish.rating, rating.max, (n) => `${n}`, 'highest'),
+  ];
+  return { ranked, why };
+}

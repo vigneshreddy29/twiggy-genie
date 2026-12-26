@@ -6,6 +6,7 @@ import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { cancelOrder, HIGH_VALUE, placeOrder, previewOrder, trackOrder } from './orders.ts';
 import { getMenu } from './search.ts';
+import { PREFERENCES } from './ranking.ts';
 import type { TokenKind, User } from './users.ts';
 
 const dish = z.object({
@@ -14,6 +15,7 @@ const dish = z.object({
   prep_minutes: z.number(), rating: z.number(),
 });
 const timedDish = dish.extend({ eta_minutes: z.number() });
+const placedDish = timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() });
 const cartItem = dish.extend({ quantity: z.number(), line_total: z.number() });
 const cartOut = z.object({
   restaurant_id: z.string().nullable(), restaurant_name: z.string().nullable(), items: z.array(cartItem),
@@ -46,6 +48,7 @@ export const searchInput = z.object({
   max_eta_minutes: z.number().positive().optional(),
   min_spice: z.number().int().min(0).max(5).optional().describe('Use 3 for "spicy"'),
   max_spice: z.number().int().min(0).max(5).optional().describe('Use 1 for "mild"'),
+  prefer: z.enum(PREFERENCES).optional().describe('What matters most to the user. Only changes the order of results'),
   avoid_allergens: allergens.optional(),
   diet: spokenDiet,
   limit: z.number().int().min(1).max(20).optional(),
@@ -100,10 +103,16 @@ export function buildMcpServer(db: Db, user: User, kind: TokenKind): McpServer {
       blocked: z.object({ ALLERGEN_BLOCKED: z.number(), ALLERGEN_UNVERIFIABLE: z.number(), DIET_BLOCKED: z.number(), example: z.string().optional() }),
       closed_restaurants: z.array(z.string()),
       explanation: z.string().describe('Why nothing was found. Empty when something was'),
-      closest: z.array(z.object({ change: z.string(), from: z.string(), to: z.string() })),
-      alternatives: z.array(timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() }))
+      ranking: z.object({
+        preference: z.enum(PREFERENCES), weights: z.object({ price: z.number(), eta: z.number(), taste: z.number() }),
+        first_dish_id: z.string().nullable(), why_first: z.array(z.string()),
+      }).describe('How results were ordered, and why the first dish of the first restaurant came first'),
+      reasons: z.array(z.object({ code: z.string(), count: z.number(), source: z.string() })).describe('Why nothing was found, as codes'),
+      closest: z.array(z.object({ change: z.string(), code: z.string(), from: z.string(), to: z.string(), impact: z.string(), dish: placedDish }))
+        .describe('Each entry changes one limit by the least that gives a real dish. Every other rule still holds. Ask before using one'),
+      alternatives: z.array(placedDish)
         .describe('Real dishes to offer when nothing matched. They are not what the user asked for, so say that and ask first'),
-      cheapest: timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() }).nullable()
+      cheapest: placedDish.nullable()
         .describe('Only when nothing at all fits the price: the cheapest dish this user can have. It is above their limit, so say that and ask first'),
       similar_restaurants: z.array(z.string()).describe('Shown when nothing matched. These are different restaurants, so ask before using one'),
       spelling: z.record(z.string(), z.string()), not_on_any_menu: z.array(z.string()), cuisines_in_city: z.array(z.string()),
