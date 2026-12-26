@@ -24,11 +24,13 @@ test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
     city, diet: pick(['veg', 'jain', 'eggetarian', 'nonveg']), budget: 500,
     allergens: LABELLED.filter(() => random() < 0.2),
   });
-  type Player = { user: User; said: Set<string>; preview?: { id: string; cart: string; total: number; asked: boolean } };
+  // Everything each person was shown. Two previews of one unchanged cart are both honest approvals, but only one may be used.
+  type Shown = { cart: string; total: number; asked: boolean };
+  type Player = { user: User; said: Set<string>; latest?: string; shown: Map<string, Shown> };
   const players: Player[] = [];
-  for (let i = 0; i < 12; i++) players.push({ user: await createUser(db, profile()), said: new Set() });
+  for (let i = 0; i < 12; i++) players.push({ user: await createUser(db, profile()), said: new Set(), shown: new Map() });
   const ids: string[] = [];
-  const count = { orders: 0, refused: 0, large: 0 };
+  const count = { orders: 0, refused: 0, large: 0, older: 0 };
 
   for (let move = 0; move < 1500; move++) {
     const p = pick(players);
@@ -42,20 +44,25 @@ test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
         await changeCart(db, p.user, { dish_id: dish.id, quantity: pick([1, 1, 2, 8]), start_new_cart: random() < 0.7, avoid_allergens: say });
       } else if (roll < 0.72) {
         const preview = await previewOrder(db, p.user);
-        p.preview = { id: preview.confirmation_id, cart: JSON.stringify(preview.items), total: preview.total, asked: false };
+        p.latest = preview.confirmation_id;
+        p.shown.set(preview.confirmation_id, { cart: JSON.stringify(preview.items), total: preview.total, asked: false });
         ids.push(preview.confirmation_id);
       } else if (roll < 0.94) {
-        const own = random() < 0.8 && p.preview;
-        const id = own ? p.preview!.id : pick([...ids, 'cnf_fake']);
+        const own = random() < 0.8 && p.latest;
+        // Sometimes an older one of their own, which a random pick from everyone's would almost never hit.
+        const id = own ? (random() < 0.2 ? pick([...p.shown.keys()]) : p.latest!) : pick([...ids, 'cnf_fake']);
+        const shown = p.shown.get(id);
         const cart = await readCart(db, p.user);
         const acknowledge = random() < 0.5;
         try {
           const order = await placeOrder(db, p.user, id, acknowledge);
           count.orders++;
-          assert.equal(id, p.preview?.id, 'only the latest matching preview can order');
-          assert.equal(JSON.stringify(cart.items), p.preview!.cart, 'the order is exactly what was previewed');
+          assert.ok(shown, 'only a preview shown to this person, and not spent by an earlier order, can order');
+          if (id !== p.latest) count.older++;
+          assert.equal(JSON.stringify(cart.items), shown.cart, 'the order is exactly what was previewed');
+          assert.equal(order.total, shown.total, 'the price is exactly what was previewed');
           assert.equal(order.total, order.items.reduce((sum, i) => sum + i.price * i.quantity, 0));
-          if (order.total > HIGH_VALUE) { count.large++; assert.ok(p.preview!.asked && acknowledge, 'large orders are asked twice'); }
+          if (order.total > HIGH_VALUE) { count.large++; assert.ok(shown.asked && acknowledge, 'large orders are asked twice'); }
           for (const item of order.items) {
             // Checked against the raw dataset, not our own safety code, so a bug there cannot hide itself.
             const raw = catalogue.dish.get(item.dish_id)!;
@@ -67,10 +74,11 @@ test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
             assert.ok(r.is_open && r.city === p.user.city);
           }
           // An allergy said earlier must still hold for the next order, so p.said is never cleared.
-          p.preview = undefined;
+          p.latest = undefined;
+          p.shown.clear(); // One order spends them all, so ordering with any of the others fails the check above.
           if (random() < 0.3) assert.equal((await cancelOrder(db, p.user, order.order_id)).status, 'CANCELLED');
         } catch (error) {
-          if (error instanceof AppError && error.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED' && id === p.preview?.id) p.preview.asked = true;
+          if (error instanceof AppError && error.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED' && shown) shown.asked = true;
           throw error;
         }
       } else {
@@ -81,7 +89,7 @@ test('no unsafe or unapproved order in 1,500 random moves', async (t) => {
       count.refused++;
     }
   }
-  t.diagnostic(`${count.orders} orders (${count.large} large), ${count.refused} refusals`);
+  t.diagnostic(`${count.orders} orders (${count.large} large, ${count.older} from an older preview of the same cart), ${count.refused} refusals`);
   assert.ok(count.orders > 20 && count.refused > 100, 'the test really exercised both paths');
   await db.close();
 });
