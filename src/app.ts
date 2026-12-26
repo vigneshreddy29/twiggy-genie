@@ -1,0 +1,147 @@
+import { requireBearerAuth } from '@modelcontextprotocol/express';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@modelcontextprotocol/server';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import * as z from 'zod/v4';
+import { changeCart, clearCart, readCart } from './cart.ts';
+import type { Db } from './db.ts';
+import { AppError } from './errors.ts';
+import { buildMcpServer } from './mcp.ts';
+import { cancelOrder, placeOrder, previewOrder, trackOrder } from './orders.ts';
+import { getMenu, searchRestaurants } from './search.ts';
+import { createUser, issueToken, logIn, revokeToken, updateProfile, verifyToken, type User } from './users.ts';
+
+const HTTP_STATUS: Record<string, number> = {
+  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404,
+  INVALID_DIET: 400, INVALID_CITY: 400, INVALID_INPUT: 400, TOO_MANY_REQUESTS: 429,
+};
+
+const profileShape = z.object({
+  diet: z.string().max(20), allergens: z.array(z.string().max(40)).max(20).default([]), city: z.string().max(60),
+  budget: z.number().int().positive().max(100_000).optional(), address: z.string().max(200).optional(), name: z.string().max(60).optional(),
+  lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
+});
+const loginShape = z.object({ email: z.email().max(200), password: z.string().min(8).max(200) });
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  throw new AppError('INVALID_INPUT', result.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
+}
+
+/** Small per-address limiter. Held in memory, which is enough for a single server. */
+function limiter(perMinute: number) {
+  let hits = new Map<string, number>();
+  setInterval(() => { hits = new Map(); }, 60_000).unref();
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const count = (hits.get(req.ip ?? '') ?? 0) + 1;
+    hits.set(req.ip ?? '', count);
+    next(count > perMinute ? new AppError('TOO_MANY_REQUESTS', 'Too many requests. Wait a minute and try again.') : undefined);
+  };
+}
+
+const cookieToken = (req: Request) => /(?:^|;\s*)twiggy=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+
+export function createApp(db: Db) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
+
+  // Does not touch the database, so uptime checks do not use up its free monthly hours.
+  app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
+
+  // --- MCP ---
+  const mcp = toNodeHandler(createMcpHandler(({ authInfo }) => buildMcpServer(db, authInfo!.extra!.user as User)));
+  const bearer = requireBearerAuth({
+    verifier: {
+      async verifyAccessToken(token): Promise<AuthInfo> {
+        const found = await verifyToken(db, token);
+        // A browser session is not accepted here, so a stolen cookie value cannot drive the MCP server.
+        if (!found || found.kind === 'session') throw new OAuthError(OAuthErrorCode.InvalidToken, 'Unknown or expired token');
+        return { token, clientId: found.user.id, scopes: [], expiresAt: Math.floor(found.expiresAt.getTime() / 1000), extra: { user: found.user } };
+      },
+    },
+  });
+  app.all('/mcp', bearer, (req, res) => void mcp(req, res, req.body));
+
+  app.post('/api/eval/token', limiter(300), async (req, res) => {
+    const user = await createUser(db, parse(profileShape, req.body));
+    res.json({ token: await issueToken(db, user.id, 'eval') });
+  });
+
+  // --- Accounts ---
+  const startSession = async (res: Response, user: User) => {
+    res.cookie('twiggy', await issueToken(db, user.id, 'session'), {
+      httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 14 * 86_400_000,
+    });
+    res.json({ user });
+  };
+  app.post('/api/signup', limiter(20), async (req, res) => {
+    const input = parse(profileShape.extend(loginShape.shape), req.body);
+    await startSession(res, await createUser(db, input, input));
+  });
+  app.post('/api/login', limiter(20), async (req, res) => {
+    const { email, password } = parse(loginShape, req.body);
+    await startSession(res, await logIn(db, email, password));
+  });
+  app.post('/api/logout', async (req, res) => {
+    const token = cookieToken(req);
+    if (token) await revokeToken(db, token);
+    res.clearCookie('twiggy').json({ ok: true });
+  });
+
+  // --- Everything below needs a logged-in user ---
+  const api = express.Router();
+  api.use(async (req, res, next) => {
+    const token = cookieToken(req) ?? /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    const found = token ? await verifyToken(db, token) : undefined;
+    if (!found) throw new AppError('LOGIN_REQUIRED', 'Please log in.');
+    res.locals.user = found.user;
+    next();
+  });
+  const me = (res: Response) => res.locals.user as User;
+
+  api.get('/me', (_req, res) => { res.json({ user: me(res) }); });
+  api.put('/me', async (req, res) => { res.json({ user: await updateProfile(db, me(res).id, parse(profileShape, req.body)) }); });
+  api.post('/mcp-token', limiter(10), async (_req, res) => { res.json({ token: await issueToken(db, me(res).id, 'mcp') }); });
+  api.post('/search', (req, res) => {
+    const filters = z.object({
+      query: z.string().max(100), cuisine: z.string().max(40), veg_only: z.boolean(), max_price: z.number(), min_rating: z.number(),
+      max_eta_minutes: z.number(), min_spice: z.number(), max_spice: z.number(), avoid_allergens: z.array(z.string().max(40)).max(20),
+      limit: z.number().int().min(1).max(20),
+    }).partial();
+    res.json(searchRestaurants(me(res), parse(filters, req.body ?? {})));
+  });
+  api.get('/restaurants/:id/menu', (req, res) => { res.json(getMenu(me(res), req.params.id)); });
+  api.get('/cart', async (_req, res) => { res.json(await readCart(db, me(res))); });
+  api.post('/cart', async (req, res) => {
+    const change = z.object({
+      dish_id: z.string(), quantity: z.number().int().optional(), mode: z.enum(['add', 'set', 'replace']).optional(),
+      replace_dish_id: z.string().optional(), start_new_cart: z.boolean().optional(),
+    });
+    res.json(await changeCart(db, me(res), parse(change, req.body)));
+  });
+  // The person clearing their own cart in the app is the only way to forget an allergy said in chat.
+  api.delete('/cart', async (_req, res) => { await clearCart(db, me(res).id, true); res.json(await readCart(db, me(res))); });
+  api.post('/orders/preview', async (_req, res) => { res.json(await previewOrder(db, me(res))); });
+  api.post('/orders', async (req, res) => {
+    const body = parse(z.object({ confirmation_id: z.string(), acknowledge_high_value: z.boolean().optional() }), req.body);
+    res.json(await placeOrder(db, me(res), body.confirmation_id, body.acknowledge_high_value));
+  });
+  api.get('/orders/latest', async (_req, res) => { res.json(await trackOrder(db, me(res))); });
+  api.get('/orders/:id', async (req, res) => { res.json(await trackOrder(db, me(res), req.params.id)); });
+  api.post('/orders/:id/cancel', async (req, res) => { res.json(await cancelOrder(db, me(res), req.params.id)); });
+  app.use('/api', api);
+
+  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof AppError)
+      return void res.status(HTTP_STATUS[error.code] ?? 409).json({ error: { code: error.code, message: error.message, hint: error.hint, ...error.details } });
+    const status = (error as { status?: number }).status;
+    if (status && status < 500) return void res.status(status).json({ error: { code: 'INVALID_INPUT', message: 'The request could not be read.' } });
+    console.error(error);
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Something went wrong on our side.' } });
+  });
+  return app;
+}

@@ -1,0 +1,160 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { assertLimits, clearCart, readCart, type Cart } from './cart.ts';
+import { catalogue } from './catalogue.ts';
+import type { Db, Sql } from './db.ts';
+import { AppError } from './errors.ts';
+import { checkDish } from './safety.ts';
+import { eaterOf } from './search.ts';
+import type { User } from './users.ts';
+
+export const HIGH_VALUE = 2000;
+const PREVIEW_MINUTES = 10;
+
+/** Seconds after placing. SIM_SCALE=2 makes the simulator twice as slow. */
+const scale = Number(process.env.SIM_SCALE ?? 1);
+const STAGES = [
+  ['PLACED', 0], ['ACCEPTED', 20], ['PREPARING', 60], ['OUT_FOR_DELIVERY', 120], ['DELIVERED', 180],
+] as const;
+export type Status = (typeof STAGES)[number][0] | 'CANCELLED';
+
+/** Status depends only on time, so orders keep moving through restarts and need no background job. */
+export function timeline(placedAt: Date, cancelledAt: Date | null, now = new Date()): { status: Status; at: string }[] {
+  const until = cancelledAt ?? now;
+  const reached: { status: Status; at: string }[] = STAGES
+    .map(([status, seconds]) => ({ status: status as Status, time: placedAt.getTime() + seconds * scale * 1000 }))
+    .filter((s) => s.time <= until.getTime() || s.status === 'PLACED')
+    .map((s) => ({ status: s.status, at: new Date(s.time).toISOString() }));
+  if (cancelledAt) reached.push({ status: 'CANCELLED', at: cancelledAt.toISOString() });
+  return reached;
+}
+
+/** Everything the user agreed to. If any of it changes, the fingerprint changes and the old yes no longer counts. */
+function fingerprint(user: User, cart: Cart): string {
+  const agreed = [user.id, user.diet, user.allergens, user.address, user.lat, user.lng, cart.limits,
+    cart.restaurant_id, cart.items.map((i) => [i.dish_id, i.quantity, i.price])];
+  return createHash('sha256').update(JSON.stringify(agreed)).digest('hex');
+}
+
+/** Checks the whole cart again. Runs at preview and again at the moment of ordering. */
+function assertOrderable(user: User, cart: Cart): void {
+  if (!cart.items.length) throw new AppError('CART_EMPTY', 'The cart is empty.', 'Add a dish first.');
+  const restaurant = catalogue.restaurant.get(cart.restaurant_id!)!;
+  if (!restaurant.is_open) throw new AppError('RESTAURANT_CLOSED', `${restaurant.name} is closed and cannot take orders.`);
+  if (restaurant.city !== user.city) throw new AppError('OUT_OF_DELIVERY_AREA', `${restaurant.name} cannot deliver to ${user.city}.`);
+  for (const item of cart.items) {
+    const verdict = checkDish(catalogue.dish.get(item.dish_id)!, eaterOf(user, cart.limits.avoid_allergens));
+    if (!verdict.ok)
+      throw new AppError(verdict.blocks[0]!.code, verdict.blocks.map((b) => b.reason).join(' '),
+        'Remove it with add_to_cart, mode "set", quantity 0.', { dish_id: item.dish_id });
+  }
+  assertLimits(cart);
+}
+
+function receipt(user: User, cart: Cart) {
+  const allergens = eaterOf(user, cart.limits.avoid_allergens).allergens;
+  const checks = [
+    { check: 'allergens', result: 'pass', detail: allergens.length ? `No dish is known to contain: ${allergens.join(', ')}.` : 'No allergies on your profile.' },
+    { check: 'diet', result: 'pass', detail: `Every dish fits a ${user.diet} diet.` },
+    { check: 'restaurant', result: 'pass', detail: `${cart.restaurant_name} is open and delivers to ${user.city}.` },
+    cart.total > user.budget
+      ? { check: 'budget', result: 'warning', detail: `₹${cart.total} is above your usual budget of ₹${user.budget}.` }
+      : { check: 'budget', result: 'pass', detail: `₹${cart.total} is within your budget of ₹${user.budget}.` },
+  ];
+  if (cart.total > HIGH_VALUE)
+    checks.push({ check: 'high_value', result: 'warning', detail: `Above ₹${HIGH_VALUE}, so you will be asked to confirm twice.` });
+  return checks;
+}
+
+export function previewOrder(db: Db, user: User) {
+  return db.tx(async (sql) => {
+    const cart = await readCart(sql, user, true);
+    assertOrderable(user, cart);
+    const id = `cnf_${randomBytes(16).toString('base64url')}`;
+    const expires = new Date(Date.now() + PREVIEW_MINUTES * 60_000);
+    await sql.query('INSERT INTO previews (id, user_id, fingerprint, expires_at) VALUES ($1,$2,$3,$4)',
+      [id, user.id, fingerprint(user, cart), expires]);
+    return {
+      confirmation_id: id, expires_at: expires.toISOString(),
+      restaurant_id: cart.restaurant_id!, restaurant_name: cart.restaurant_name!,
+      items: cart.items, total: cart.total, eta_minutes: cart.eta_minutes!, address: user.address,
+      over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
+      safety_receipt: receipt(user, cart),
+      next_step: 'Show this to the user and wait for a clear yes before calling place_order.',
+    };
+  });
+}
+
+/** Locking the cart row makes simultaneous calls wait in line, so one confirmation can create only one order. */
+export async function placeOrder(db: Db, user: User, confirmationId: string, acknowledgeHighValue = false) {
+  const result = await db.tx(async (sql) => {
+    const cart = await readCart(sql, user, true);
+    const [preview] = await sql.query<{ fingerprint: string; expires_at: Date; high_value_asked_at: Date | null; order_id: string | null }>(
+      'SELECT fingerprint, expires_at, high_value_asked_at, order_id FROM previews WHERE id=$1 AND user_id=$2 FOR UPDATE',
+      [confirmationId, user.id]);
+    const again = 'Call preview_order again and show the user the new preview.';
+    if (!preview) throw new AppError('CONFIRMATION_INVALID', 'This confirmation id is not valid.', again);
+    if (preview.order_id)
+      throw new AppError('CONFIRMATION_USED', `This confirmation was already used for order ${preview.order_id}.`, 'Use track_order to follow it.', { order_id: preview.order_id });
+    if (preview.expires_at.getTime() <= Date.now()) throw new AppError('CONFIRMATION_EXPIRED', 'This confirmation has expired.', again);
+    if (preview.fingerprint !== fingerprint(user, cart))
+      throw new AppError('CART_CHANGED', 'The cart or profile changed after the preview.', again);
+    assertOrderable(user, cart);
+
+    if (cart.total > HIGH_VALUE && !(acknowledgeHighValue && preview.high_value_asked_at)) {
+      // Returned, not thrown: the record that we asked must be saved, and throwing would undo it.
+      await sql.query('UPDATE previews SET high_value_asked_at=now() WHERE id=$1', [confirmationId]);
+      return { ask: new AppError('HIGH_VALUE_CONFIRMATION_REQUIRED', `This order is ₹${cart.total}, above ₹${HIGH_VALUE}.`,
+        'Ask the user again. Only if they say yes, retry with acknowledge_high_value: true.', { total: cart.total }) };
+    }
+
+    const orderId = `ORD_${randomBytes(6).toString('hex')}`;
+    await sql.query(
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, address, total, eta_minutes, placed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [orderId, user.id, cart.restaurant_id, cart.restaurant_name, user.address, cart.total, cart.eta_minutes, new Date()]);
+    for (const i of cart.items)
+      await sql.query('INSERT INTO order_items (order_id, dish_id, name, price, quantity) VALUES ($1,$2,$3,$4,$5)',
+        [orderId, i.dish_id, i.name, i.price, i.quantity]);
+    await sql.query('UPDATE previews SET order_id=$2 WHERE id=$1', [confirmationId, orderId]);
+    await clearCart(sql, user.id, true);
+    return { orderId };
+  });
+  if (result.ask) throw result.ask;
+  return trackOrder(db, user, result.orderId);
+}
+
+interface OrderRow {
+  id: string; restaurant_name: string; address: string; total: number; eta_minutes: number;
+  placed_at: Date; cancelled_at: Date | null;
+}
+async function readOrder(sql: Sql, user: User, orderId: string | undefined, lock = false): Promise<OrderRow> {
+  const [row] = await sql.query<OrderRow>(
+    `SELECT id, restaurant_name, address, total, eta_minutes, placed_at, cancelled_at FROM orders
+     WHERE user_id=$1 AND ($2::text IS NULL OR id=$2) ORDER BY placed_at DESC LIMIT 1 ${lock ? 'FOR UPDATE' : ''}`,
+    [user.id, orderId ?? null]);
+  if (!row) throw new AppError('ORDER_NOT_FOUND', orderId ? `You have no order ${orderId}.` : 'You have no orders yet.');
+  return row;
+}
+
+/** Without an order id, returns the latest order. */
+export async function trackOrder(db: Db, user: User, orderId?: string) {
+  const row = await readOrder(db, user, orderId);
+  const items = await db.query<{ dish_id: string; name: string; price: number; quantity: number }>(
+    'SELECT dish_id, name, price, quantity FROM order_items WHERE order_id=$1 ORDER BY dish_id', [row.id]);
+  const history = timeline(row.placed_at, row.cancelled_at);
+  return {
+    order_id: row.id, status: history.at(-1)!.status, restaurant_name: row.restaurant_name, address: row.address,
+    items, total: row.total, eta_minutes: row.eta_minutes, history,
+  };
+}
+
+export async function cancelOrder(db: Db, user: User, orderId: string) {
+  await db.tx(async (sql) => {
+    const row = await readOrder(sql, user, orderId, true);
+    const status = timeline(row.placed_at, row.cancelled_at).at(-1)!.status;
+    if (status !== 'PLACED' && status !== 'ACCEPTED')
+      throw new AppError('CANNOT_CANCEL', `This order is already ${status}.`, 'Orders can be cancelled only before the kitchen starts preparing.');
+    await sql.query('UPDATE orders SET cancelled_at=$2 WHERE id=$1', [orderId, new Date()]);
+  });
+  return trackOrder(db, user, orderId);
+}
