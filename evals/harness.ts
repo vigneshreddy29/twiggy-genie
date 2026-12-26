@@ -35,6 +35,8 @@ export async function start() {
       const events = body.split('\n\n').filter(Boolean).map((line) => JSON.parse(line.slice(6)));
       const failed = events.find((e) => e.type === 'error');
       if (failed) throw new Error(failed.message);
+      // A plain search is not the AI's work, so it must never count as a pass.
+      if (events.some((e) => e.type === 'fallback')) throw new Error('The AI was unavailable, so Genie used a plain search.');
       return { events, text: events.filter((e) => e.type === 'text').map((e) => e.text).join(''), ms: Date.now() - began };
     };
     return { get, say };

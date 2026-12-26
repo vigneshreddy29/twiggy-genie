@@ -176,6 +176,7 @@ export function createApp(db: Db, model?: Model) {
     const log: Record<string, unknown> = { event: 'chat', id: randomUUID(), prompt: PROMPT_VERSION, tools: [] as string[] };
     const send = (event: AgentEvent | { type: 'error'; message: string }) => {
       if (event.type === 'tool') (log.tools as string[]).push(event.ok ? event.name : `${event.name}:refused`);
+      if (event.type === 'fallback') log.fallback = true;
       if (event.type === 'done') Object.assign(log, event.usage);
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };

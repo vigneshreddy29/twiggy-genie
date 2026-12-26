@@ -1,6 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHash } from 'node:crypto';
 import type { Message, Model, ToolSpec } from './llm.ts';
+import { understand } from './query.ts';
 import { normaliseAllergens, type Diet } from './safety.ts';
 
 export type AgentEvent =
@@ -9,6 +10,8 @@ export type AgentEvent =
   | { type: 'preview'; preview: any }
   | { type: 'order'; order: any }
   | { type: 'cart' }
+  /** The AI was unavailable, so the reply is a plain menu search. */
+  | { type: 'fallback' }
   | { type: 'done'; usage: Usage };
 export interface Usage { inputTokens: number; outputTokens: number; toolCalls: number; model: string }
 
@@ -64,6 +67,20 @@ const ONE_FOOD = new RegExp(`\\b${ALLERGIC_FOOD}\\b`, 'gi');
 /** Code also listens for allergies, in case the model forgets to pass one on. */
 export const allergensIn = (message: string): string[] =>
   normaliseAllergens(AVOIDS.flatMap((p) => [...message.matchAll(p)].flatMap((m) => m[0].match(ONE_FOOD) ?? [])));
+
+/**
+ * What to search for when no AI is available: only words that surely name food, a taste or a limit.
+ * Questions about an order and changes to the cart need understanding, so they give nothing here.
+ */
+export function plainSearch(message: string): { query: string; max_price?: number; prefer?: string } | undefined {
+  if (/\b(?:swap|replace|instead|change|remove|hatao|hata|cancel|track|where|kahan?|make it|add (?:one )?more|ek aur)\b/i.test(message)) return undefined;
+  const wanted = AVOIDS.reduce((text, p) => text.replace(p, ' '), message);
+  const { terms, unknown, corrected, veg, jain, spicy, mild, prefer, maxPrice } = understand(wanted);
+  const guesses = new Set([...unknown, ...Object.values(corrected)]);
+  const words = [...terms.map((t) => t.said).filter((w) => !guesses.has(w) && !/^\d+$/.test(w)), ...(veg ? ['veg'] : []), ...(jain ? ['jain'] : []), ...(spicy ? ['spicy'] : []), ...(mild ? ['mild'] : [])];
+  if (!words.length && maxPrice === undefined) return undefined;
+  return { query: words.join(' '), ...(maxPrice !== undefined && { max_price: maxPrice }), ...(prefer && { prefer }) };
+}
 
 /** Also listens for a stricter diet said about the person or the whole order, not for "a vegetarian dinner" as a search. */
 export function dietIn(message: string): Diet | undefined {
@@ -221,8 +238,25 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
 
   const userWords = [message, ...state.history.filter((m) => m.role === 'user').map((m) => m.content)].join(' ').toLowerCase();
   let nothingFound: any;
+  let answering = false; // True once the AI has said something or changed anything, so a second answer would confuse.
+  const withoutAi = async (): Promise<boolean> => {
+    const wanted = answering ? undefined : plainSearch(message);
+    if (!wanted) return false;
+    const { ok, data } = await use('search_restaurants', wanted);
+    const dishes: any[] = !ok ? [] : data.total ? data.restaurants.map((r: any) => ({ ...r.dishes[0], restaurant_name: r.name })) : data.alternatives;
+    if (!dishes.length) return false;
+    emit({ type: 'fallback' });
+    say(`The AI is busy, so I searched the menu without it. ${data.total ? 'These match' : 'Nothing matched exactly, but these fit'} your saved diet and allergies:\n`
+      + dishes.slice(0, 3).map((d) => `${d.name}, ₹${d.price}, from ${d.restaurant_name}\n`).join('')
+      + 'I have not added or ordered anything. Add one from the menu, or ask me again in a few minutes.');
+    return true;
+  };
   for (let step = 0; step < MAX_STEPS; step++) {
-    const reply = await model(messages, tools.specs, say);
+    let reply: Awaited<ReturnType<Model>>;
+    try { reply = await model(messages, tools.specs, (text) => { answering = true; say(text); }); } catch (error) {
+      if (await withoutAi()) return finish();
+      throw error;
+    }
     usage.inputTokens += reply.inputTokens;
     usage.outputTokens += reply.outputTokens;
     usage.model = reply.model;
@@ -258,6 +292,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
           if (typeof limits[key] === 'number' && Number(args[key]) > limits[key] && !new RegExp(`\\b${Number(args[key])}\\b`).test(`${message} ${lastReply}`.replace(/,/g, '')))
             delete args[key];
 
+      if (!['search_restaurants', 'get_menu', 'view_cart'].includes(name)) answering = true;
       let result = await use(name, args);
       // A cuisine the AI guessed must not hide dishes the user can have, so look again without it.
       if (name === 'search_restaurants' && result.ok && !result.data.total && typeof args.cuisine === 'string'

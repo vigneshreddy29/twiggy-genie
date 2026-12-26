@@ -140,8 +140,12 @@ test('the AI cannot cancel an order unless the user asked', async () => {
 
 test('if the AI fails, the user is told and nothing is ordered', async () => {
   const p = await person();
-  const r = await p.say('order idli');
+  const r = await p.say('hello there');
   assert.match(r.events.at(-1).message, /nothing was ordered/);
+  // A food request gets a plain menu search instead, which says the same.
+  const food = await p.say('order idli');
+  assert.match(food.events.filter((e) => e.type === 'text').map((e) => e.text).join(''), /AI is busy[\s\S]*not added or ordered anything/);
+  assert.ok(!food.events.some((e) => e.type === 'order' || e.type === 'preview'));
 });
 
 test('an AI that never stops is stopped', async () => {
