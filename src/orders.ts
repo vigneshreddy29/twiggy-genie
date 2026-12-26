@@ -68,7 +68,7 @@ function receipt(user: User, cart: Cart) {
   const checks = [
     ...(cart.group ? [{ check: 'group', result: 'pass', detail: `Each person's dish matches the diet and allergies they gave. ₹${cart.total} is within the group budget of ₹${cart.group.budget}.` }] : [
     { check: 'allergens', result: 'pass', detail: allergens.length ? `The restaurant's data lists none of: ${allergens.join(', ')}.` : 'You have not told us about any allergy.' },
-    { check: 'diet', result: 'pass', detail: `Every dish is marked as fitting a ${diet} diet.` }]),
+    { check: 'diet', result: 'pass', detail: diet === 'nonveg' ? 'You eat everything, so your diet rules nothing out.' : `Every dish is marked as fitting a ${diet} diet.` }]),
     { check: 'restaurant', result: 'pass', detail: `${cart.restaurant_name} is open and delivers to ${user.city}.` },
     cart.total > user.budget
       ? { check: 'budget', result: 'warning', detail: `₹${cart.total} is above your usual budget of ₹${user.budget}.` }

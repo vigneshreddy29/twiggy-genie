@@ -12,6 +12,8 @@ export type AgentEvent =
   | { type: 'cart' }
   /** The AI was unavailable, so the reply is a plain menu search. */
   | { type: 'fallback' }
+  /** The dishes behind the reply, straight from the server's search. The screen shows these, not numbers the AI wrote. */
+  | { type: 'options'; dishes: any[]; why_first: string[] }
   | { type: 'done'; usage: Usage };
 export interface Usage { inputTokens: number; outputTokens: number; toolCalls: number; model: string }
 
@@ -180,11 +182,25 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
   const use = async (name: string, args: Record<string, unknown> = {}) => {
     const start = Date.now();
     const result = await tools.call(name, args);
+    if (name === 'search_restaurants' && result.ok && args.limit !== 1) shown = {
+      dishes: result.data.total ? result.data.restaurants.flatMap((r: any) => r.dishes.map((d: any) => ({ ...d, restaurant_id: r.restaurant_id, restaurant_name: r.name }))) : result.data.alternatives,
+      why: result.data.ranking.why_first, first: result.data.ranking.first_dish_id,
+    };
+    if (name === 'add_to_cart' && result.ok) shown = undefined;
     usage.toolCalls++;
     emit({ type: 'tool', name, args, ok: result.ok, summary: summarise(name, result.ok, result.data), ms: Date.now() - start });
     return result;
   };
+  let shown: { dishes: any[]; why: string[]; first: string | null } | undefined;
   const finish = () => {
+    if (shown && !state.pending) {
+      // Prefer dishes the reply names together with their restaurant, because many restaurants sell the same dish.
+      const mentioned = shown.dishes.filter((d) => said.includes(d.name.replace(/ \(.*\)$/, '')) && said.includes(String(d.price)));
+      const exact = mentioned.filter((d) => said.includes(d.restaurant_name));
+      const named = exact.length ? exact : mentioned;
+      const dishes = (named.length ? named : shown.dishes).slice(0, 3);
+      if (dishes.length) emit({ type: 'options', dishes, why_first: dishes[0].dish_id === shown.first ? shown.why : [] });
+    }
     state.history = [...state.history, { role: 'user' as const, content: message }, { role: 'assistant' as const, content: said }].slice(-HISTORY);
     emit({ type: 'done', usage });
   };
@@ -246,6 +262,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     const dishes: any[] = !ok ? [] : data.total ? data.restaurants.map((r: any) => ({ ...r.dishes[0], restaurant_name: r.name })) : data.alternatives;
     if (!dishes.length) return false;
     emit({ type: 'fallback' });
+    if (shown) shown.dishes = dishes.slice(0, 3);
     say(`The AI is busy, so I searched the menu without it. ${data.total ? 'These match' : 'Nothing matched exactly, but these fit'} your saved diet and allergies:\n`
       + dishes.slice(0, 3).map((d) => `${d.name}, ₹${d.price}, from ${d.restaurant_name}\n`).join('')
       + 'I have not added or ordered anything. Add one from the menu, or ask me again in a few minutes.');

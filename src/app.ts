@@ -13,13 +13,18 @@ import type { Model } from './llm.ts';
 import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
 import { cancelOrder, orderFrom, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
 import { listReceipts } from './receipts.ts';
+import { evidence, runScenario } from './lab.ts';
 import { MAX_QUANTITY_EACH } from './allocate.ts';
-import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember } from './groups.ts';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { catalogue } from './catalogue.ts';
+import { LABELLED } from './safety.ts';
+import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
 import { getMenu } from './search.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
-  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404, GROUP_NOT_FOUND: 404, MEMBER_NOT_FOUND: 404,
+  BAD_LOGIN: 401, LOGIN_REQUIRED: 401, PERSON_ONLY: 403, CONSTRAINT_NOT_FOUND: 404, CONTRADICTORY_FILTERS: 400, INVALID_LOCATION: 400, RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404, SCENARIO_NOT_FOUND: 404, NOT_FOUND: 404, GROUP_NOT_FOUND: 404, MEMBER_NOT_FOUND: 404,
   INVALID_DIET: 400, INVALID_CITY: 400, INVALID_INPUT: 400, TOO_MANY_REQUESTS: 429,
 };
 
@@ -61,6 +66,11 @@ export function createApp(db: Db, model?: Model) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
+  app.use((_req, res, next) => {
+    res.set({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+    next();
+  });
 
   // Does not touch the database, so uptime checks do not use up its free monthly hours.
   app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
@@ -86,6 +96,9 @@ export function createApp(db: Db, model?: Model) {
   });
 
   // --- Accounts ---
+  app.get('/api/choices', (_req, res) => {
+    res.json({ cities: [...new Set(catalogue.restaurants.map((r) => r.city))].sort(), diets: ['nonveg', 'eggetarian', 'veg', 'jain'], allergens: [...LABELLED, 'fish'].sort() });
+  });
   const startSession = async (res: Response, user: User) => {
     res.cookie('twiggy', await issueToken(db, user.id, 'session'), {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 14 * 86_400_000,
@@ -113,6 +126,10 @@ export function createApp(db: Db, model?: Model) {
   app.post('/api/join/:code', limiter(200), async (req, res) => { res.json(await join(db, String(req.params.code), parse(memberShape, req.body))); });
   app.put('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), parse(memberShape, req.body))); });
   app.delete('/api/join/:code/me', limiter(200), async (req, res) => { res.json(await changeOwnEntry(db, String(req.params.code), memberKey(req), null)); });
+
+  // --- For judges: fixed scenarios on made-up users, and the saved reports. ---
+  app.get('/api/evidence', limiter(60), (_req, res) => { res.json(evidence()); });
+  app.post('/api/lab/:scenario', limiter(30), async (req, res) => { res.json(await runScenario(db, String(req.params.scenario))); });
 
   const api = express.Router();
   api.use(async (req, res, next) => {
@@ -210,6 +227,7 @@ export function createApp(db: Db, model?: Model) {
 
   // --- Group orders. Only the person signed in can run one; an assistant cannot create a group or speak for its members. ---
   api.post('/groups', personOnly, limiter(20), async (req, res) => { res.json(await createGroup(db, me(res), parse(groupShape, req.body))); });
+  api.get('/groups', personOnly, async (_req, res) => { res.json({ group: await latestGroup(db, me(res)) }); });
   api.get('/groups/:id', personOnly, async (req, res) => { res.json(await readGroup(db, me(res), String(req.params.id))); });
   api.patch('/groups/:id', personOnly, async (req, res) => {
     const change = parse(groupShape.partial().extend({ close: z.boolean().optional(), host: z.object({ prefers: taste, quantity: portions }).optional() }), req.body);
@@ -232,6 +250,14 @@ export function createApp(db: Db, model?: Model) {
   api.get('/orders/:id', async (req, res) => { res.json(await trackOrder(db, me(res), req.params.id)); });
   api.post('/orders/:id/cancel', async (req, res) => { res.json(await cancelOrder(db, me(res), req.params.id)); });
   app.use('/api', api);
+  app.use('/api', () => { throw new AppError('NOT_FOUND', 'There is no such address.'); });
+
+  // The screens, once built with npm run build. Every page address opens the same app.
+  const site = fileURLToPath(new URL('../dist/', import.meta.url));
+  if (existsSync(site)) {
+    app.use(express.static(site, { index: false, maxAge: '1y', immutable: true }));
+    app.get('/{*page}', (_req, res) => { res.set('cache-control', 'no-cache').sendFile('index.html', { root: site }); });
+  }
 
   app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(error);

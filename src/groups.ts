@@ -58,6 +58,10 @@ export async function readGroup(sql: Sql, host: User, id: string) {
     members: (await membersOf(sql, id)).map((m) => ({ member_id: m.id, name: m.name, is_host: m.is_host, prefers: m.prefers, quantity: m.quantity, has_allergies: m.is_host ? host.allergens.length > 0 : m.allergens.length > 0 })),
   };
 }
+export async function latestGroup(sql: Sql, host: User) {
+  const [g] = await sql.query<{ id: string }>(`SELECT id FROM groups WHERE host_id=$1 AND state='open' ORDER BY created_at DESC LIMIT 1`, [host.id]);
+  return g ? readGroup(sql, host, g.id) : null;
+}
 export async function changeGroup(db: Db, host: User, id: string, input: Partial<GroupInput> & { close?: boolean; host?: { prefers?: 'spicy' | 'mild' | null; quantity?: number } }) {
   await db.tx(async (sql) => {
     const g = await lockGroup(sql, 'id', id, host.id);
