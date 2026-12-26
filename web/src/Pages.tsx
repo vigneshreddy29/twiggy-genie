@@ -1,39 +1,55 @@
 import { useEffect, useState } from 'react';
-import { Thali } from './Art.tsx';
 import { type ApiError, api, nice, rupees } from './api.ts';
 import { asError, type Choices, DietAndAllergies, Dish, Problem } from './parts.tsx';
-import { Checks } from './Order.tsx';
+import { Checks, STAMP } from './Order.tsx';
+import { type Asked, Evidence, Reading, Recovery, Rule } from './Rules.tsx';
+import { PHOTOS } from './photos.ts';
+
+const FILTERS: [name: string, filter: object][] = [['Vegetarian', { veg_only: true }], ['Up to ₹200', { max_price: 200 }], ['Within 30 minutes', { max_eta_minutes: 30 }], ['Spicy', { min_spice: 3 }]];
 
 /** Works without any AI. */
-export function Menu({ refresh, version }: { refresh: () => Promise<void>; version: number }) {
+export function Menu({ refresh, version, active }: { refresh: () => Promise<unknown>; version: number; active: any[] }) {
   const [query, setQuery] = useState('');
   const [asked, setAsked] = useState('');
+  const [on, setOn] = useState<string[]>([]);
   const [result, setResult] = useState<any>(null);
   const [menu, setMenu] = useState<any>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [tries, setTries] = useState(0);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    let current = true; setError(null);
-    api('POST', '/search', { ...(asked && { query: asked }), limit: 20 }).then((r) => { if (current) setResult(r); }, (e) => { if (current) setError(asError(e)); });
+    let current = true; setError(null); setLoading(true);
+    api('POST', '/search', { ...(asked && { query: asked }), ...Object.assign({}, ...FILTERS.filter(([n]) => on.includes(n)).map(([, f]) => f)), limit: 20 })
+      .then((r) => { if (current) { setResult(r); setLoading(false); } }, (e) => { if (current) { setError(asError(e)); setLoading(false); } });
     return () => { current = false; };
-  }, [asked, version, tries]);
+  }, [asked, on, version, tries]);
   const open = async (id: string) => { setError(null); try { setMenu(await api('GET', `/restaurants/${id}/menu`)); window.scrollTo(0, 0); } catch (e) { setError(asError(e)); } };
-  if (menu) return <section className="page"><button type="button" className="link" onClick={() => setMenu(null)}>Back to restaurants</button><h1>{menu.name}</h1>
+  if (menu) return <section className="page"><button type="button" className="link" onClick={() => setMenu(null)}>Back to all restaurants</button><h1>{menu.name}</h1>
     <p>{menu.cuisine}, rated {menu.rating}, {menu.is_open ? `open ${menu.open_hours}` : 'closed now'}</p>
     <ul className="dishes">{[...menu.dishes].sort((a, b) => Number(b.can_order) - Number(a.can_order)).map((d) => <Dish key={d.dish_id} dish={d} refresh={menu.is_open ? refresh : undefined} />)}</ul></section>;
-  return <section className="page"><h1>What’s cooking{result ? ` in ${result.city}` : ''}</h1>
+  const wanted: Asked[] = result?.asked ?? [];
+  return <section className="page"><h1>Menu{result ? ` in ${result.city}` : ''}</h1>
     <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); setAsked(query.trim()); }}><label className="sr" htmlFor="find">Search dishes</label>
-      <input id="find" type="search" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Dish, cuisine or “spicy veg under 300”" /><button type="submit" className="primary">Search</button></form>
+      <input id="find" type="search" maxLength={100} value={query} onChange={(e) => { setQuery(e.target.value); if (!e.target.value) setAsked(''); }} placeholder="Dish, cuisine or restaurant" /><button type="submit" className="primary">Search</button></form>
+    <div className="filters" role="group" aria-label="Limits">{FILTERS.map(([n]) => <button key={n} type="button" aria-pressed={on.includes(n)} onClick={() => setOn(on.includes(n) ? on.filter((x) => x !== n) : [...on, n])}>{n}</button>)}</div>
     <Problem error={error} retry={() => setTries(tries + 1)} />
     {!result && !error && <p role="status">Loading restaurants</p>}
-    {result && <>
-      <p role="status" className="muted">{result.total ? `${result.total} open ${result.total === 1 ? 'restaurant has' : 'restaurants have'} dishes that fit your rules in ${result.city}.` : result.explanation}</p>
-      {result.alternatives.length > 0 && <><h2>You could have</h2><ul className="dishes">{result.alternatives.slice(0, 5).map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh} />)}</ul></>}
-      {result.restaurants.map((r: any) => <article key={r.restaurant_id} className="place"><header><h2>{r.name}</h2><button type="button" className="link" onClick={() => void open(r.restaurant_id)}>Whole menu<span className="sr"> of {r.name}</span></button></header>
-        <p className="muted">{r.cuisine}, rated {r.rating}, from {r.eta_minutes} min</p>
-        <ul className="dishes">{r.dishes.slice(0, 3).map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh} why={d.dish_id === result.ranking.first_dish_id ? result.ranking.why_first : undefined} />)}</ul></article>)}
-    </>}
+    {result && <div className={loading ? 'results loading' : 'results'} aria-busy={loading}>
+      <Reading asked={wanted} active={active} />
+      {result.total > 0 ? <p role="status" className="muted">{result.total} open {result.total === 1 ? 'restaurant has' : 'restaurants have'} dishes that fit.</p> : <Recovery found={result} asked={wanted} active={active} refresh={refresh} />}
+      {result.restaurants.map((r: any) => <article key={r.restaurant_id} className="place"><header><div><h2>{r.name}</h2><p className="muted">{r.cuisine}, rated {r.rating}, from {r.eta_minutes} min</p></div><button type="button" className="link" onClick={() => void open(r.restaurant_id)}>Whole menu<span className="sr"> of {r.name}</span></button></header>
+        <ul className="dishes shelf">{r.dishes.slice(0, 3).map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh}>{d.dish_id === result.ranking.first_dish_id && <Evidence dish={d} asked={wanted} active={active} why={result.ranking.why_first} />}</Dish>)}</ul></article>)}
+      <Credits />
+    </div>}
   </section>;
+}
+
+/** The pictures' licences ask for the author's name. */
+function Credits() {
+  const list = Object.entries(PHOTOS);
+  if (!list.length) return null;
+  return <details className="credits"><summary>About the pictures</summary><p>They show this kind of dish, not the restaurant’s own plate. From Wikimedia Commons, cropped and resized.</p>
+    <ul>{list.map(([dish, p]) => <li key={dish}><a href={p.page} rel="noreferrer">{dish}</a>, {p.author}, {p.licence}</li>)}</ul></details>;
 }
 
 export function Account({ user, choices, onSaved, onLogout }: { user: any; choices: Choices; onSaved: () => Promise<void>; onLogout: () => void }) {
@@ -64,12 +80,12 @@ export function Account({ user, choices, onSaved, onLogout }: { user: any; choic
       <button type="button" className="link" onClick={() => void assistant(async () => { await api('DELETE', '/mcp-token'); setToken(''); setNote('All assistants are disconnected.'); })}>Disconnect all assistants</button></div>
     {token && <p>Copy it now; it is shown only once. Treat it like a password.<br /><code className="token">{token}</code></p>}
     <p role="status">{note}</p>
-    <button type="button" className="link" onClick={onLogout}>Log out</button>
+    <h2>This account</h2>{!user.email && <p>You are using Twiggy as a guest. After logging out, this cart and its receipts cannot be opened again.</p>}
+    <button type="button" className="secondary" onClick={onLogout}>Log out</button> <a className="phone-only" href="/judge">Verification Lab</a>
   </section>;
 }
 
 const DID: Record<string, string> = { change_cart: 'Change the cart', preview_order: 'Preview', place_order: 'Place order', cancel_order: 'Cancel order' };
-const OUTCOME: Record<string, string> = { awaiting_confirmation: 'shown to you', committed: 'done', cancelled: 'done', rejected: 'refused', needs_second_yes: 'asked for a second yes' };
 export function Receipts({ version }: { version: number }) {
   const [list, setList] = useState<any[] | null>(null);
   const [open, setOpen] = useState<any>(null);
@@ -82,38 +98,49 @@ export function Receipts({ version }: { version: number }) {
     {list?.length === 0 && <p>No decisions yet. They appear here once you preview an order or something is refused.</p>}
     <ul className="receipts">{list?.map((r) => <li key={r.receipt_id}><button type="button" aria-expanded={open?.receipt_id === r.receipt_id}
       onClick={() => { if (open?.receipt_id === r.receipt_id) setOpen(null); else api('GET', `/receipts/${r.receipt_id}`).then(setOpen, (e) => setError(asError(e))); }}>
-      <b>{DID[r.operation]}: {OUTCOME[r.outcome]}</b><span className="muted">{new Date(r.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.total ? `, cart ${rupees(r.total)}` : ''}</span>{r.reason && <span className="reason">{r.reason}</span>}</button>
+      <b>{DID[r.operation]}</b><span className={`outcome ${r.outcome}`}>{r.outcome === 'awaiting_confirmation' ? 'Shown for approval' : STAMP[r.outcome]}</span><span className="muted">{new Date(r.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.total ? `, cart ${rupees(r.total)}` : ''}</span>{r.reason && <span className="reason">{r.reason}</span>}</button>
       {open?.receipt_id === r.receipt_id && <Checks receipt={open} />}</li>)}</ul>
   </section>;
 }
 
-export function Welcome({ choices, onIn }: { choices: Choices; onIn: () => Promise<void> }) {
-  const [fresh, setFresh] = useState(true);
+const READ: [words: string, type: string, value: string, then: string][] = [
+  ['no peanuts', 'allergen', 'peanut', 'Never relaxed. Not by the AI, not by anyone it talks to.'],
+  ['under ₹300', 'max_price', '300', 'A limit. If nothing fits, you decide whether it moves.'],
+  ['something spicy', 'spicy', 'spicy', 'A preference. Used to choose between dishes that fit.'],
+];
+export function Welcome({ choices, onIn, ended }: { choices: Choices; onIn: () => Promise<void>; ended?: boolean }) {
+  const [mode, setMode] = useState<'guest' | 'signup' | 'login'>(ended ? 'login' : 'guest');
   const [form, setForm] = useState({ email: '', password: '', name: '', diet: 'nonveg', allergens: [] as string[], city: choices.cities[0]!, address: '', budget: '500' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const set = (part: Partial<typeof form>) => setForm({ ...form, ...part });
+  const swap = (m: typeof mode) => { setMode(m); setError(null); };
   const go = async () => {
     setBusy(true); setError(null);
     try {
       const { email, password, name, address, budget, ...rest } = form;
-      await (fresh ? api('POST', '/signup', { email, password, ...rest, budget: Number(budget), ...(name && { name }), ...(address && { address }) }) : api('POST', '/login', { email, password }));
+      const profile = { ...rest, budget: Number(budget), ...(name && { name }), ...(address && { address }) };
+      await (mode === 'login' ? api('POST', '/login', { email, password }) : mode === 'signup' ? api('POST', '/signup', { email, password, ...profile }) : api('POST', '/guest', profile));
       await onIn();
     } catch (e) { setError(asError(e)); }
     setBusy(false);
   };
-  return <main className="welcome"><div className="pitch"><p className="brand">Twiggy Genie</p><h1>Hungry? Just tell Genie.</h1>
-    <p>“Something spicy, under 300, no peanuts.” That’s enough. Genie looks through the menus, leaves out what you can’t eat, and asks you before it orders.</p><p><a href="/judge">Watch our safety checks run live</a></p><Thali /></div>
-    <form onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{fresh ? 'Create your account' : 'Log in'}</h2>
-      <label>Email<input type="email" required autoComplete="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
-      <label>Password<input type="password" required minLength={8} autoComplete={fresh ? 'new-password' : 'current-password'} value={form.password} onChange={(e) => set({ password: e.target.value })} /><span className="muted">At least 8 characters</span></label>
-      {fresh && <><label>Name (optional)<input value={form.name} maxLength={60} autoComplete="name" onChange={(e) => set({ name: e.target.value })} /></label>
-        <DietAndAllergies choices={choices} diet={form.diet} allergens={form.allergens} onDiet={(diet) => set({ diet })} onAllergens={(allergens) => set({ allergens })} />
-        <label>City<select value={form.city} onChange={(e) => set({ city: e.target.value })}>{choices.cities.map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label>Delivery address (optional)<input value={form.address} maxLength={200} autoComplete="street-address" onChange={(e) => set({ address: e.target.value })} /></label>
-        <label>Usual budget for one order, in rupees<input type="number" inputMode="numeric" min={1} max={100000} required value={form.budget} onChange={(e) => set({ budget: e.target.value })} /></label></>}
-      <Problem error={error} />
-      <button type="submit" className="primary" disabled={busy}>{busy ? 'One moment' : fresh ? 'Create account' : 'Log in'}</button>
-      <button type="button" className="link" onClick={() => { setFresh(!fresh); setError(null); }}>{fresh ? 'I already have an account' : 'I need an account'}</button>
-    </form></main>;
+  return <div className="front"><header className="top"><span className="brand">Twiggy Genie</span><a href="/judge">Verification Lab</a><button type="button" className="link" onClick={() => swap(mode === 'login' ? 'guest' : 'login')}>{mode === 'login' ? 'Start new' : 'Log in'}</button></header>
+    <main><div className="pitch"><h1>Order food by asking. Your rules hold.</h1>
+      <p className="lead">Genie suggests. Code checks every dish against your diet, allergies and limits. Nothing is ordered until you approve it.</p>
+      <figure className="heard"><blockquote>“Something <u className="wish">spicy</u>, <u className="limit">under ₹300</u>, <u className="never">no peanuts</u>.”</blockquote>
+        <figcaption><dl>{READ.map(([w, type, value, then]) => <div key={w}><dt><Rule type={type} value={value} /></dt><dd>{then}</dd></div>)}</dl></figcaption></figure></div>
+      <form className="start" onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{mode === 'login' ? 'Log in' : 'Set your rules once'}</h2>
+        {ended && <p className="caution" role="status">Your session ended. Log in to continue; your cart is saved.</p>}
+        {mode !== 'login' && <><DietAndAllergies choices={choices} diet={form.diet} allergens={form.allergens} onDiet={(diet) => set({ diet })} onAllergens={(allergens) => set({ allergens })} />
+          <div className="pair"><label>City<select value={form.city} onChange={(e) => set({ city: e.target.value })}>{choices.cities.map((c) => <option key={c}>{c}</option>)}</select></label>
+            <label>Usual budget, ₹<input type="number" inputMode="numeric" min={1} max={100000} required value={form.budget} onChange={(e) => set({ budget: e.target.value })} /></label></div></>}
+        {mode === 'signup' && <><label>Name (optional)<input value={form.name} maxLength={60} autoComplete="name" onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>Delivery address (optional)<input value={form.address} maxLength={200} autoComplete="street-address" onChange={(e) => set({ address: e.target.value })} /></label></>}
+        {mode !== 'guest' && <><label>Email<input type="email" required autoComplete="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
+          <label>Password<input type="password" required minLength={8} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={form.password} onChange={(e) => set({ password: e.target.value })} />{mode === 'signup' && <span className="muted">At least 8 characters</span>}</label></>}
+        <Problem error={error} />
+        <button type="submit" className="primary wide" disabled={busy}>{busy ? 'One moment' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Start ordering'}</button>
+        <p className="muted">{mode === 'guest' ? <>No account needed. <button type="button" className="link" onClick={() => swap('signup')}>Create one</button> to come back to your orders.</> : mode === 'signup' ? <button type="button" className="link" onClick={() => swap('guest')}>Continue without an account</button> : <button type="button" className="link" onClick={() => swap('signup')}>Create an account</button>}</p>
+      </form></main></div>;
 }

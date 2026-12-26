@@ -48,3 +48,12 @@ test('when nothing fits the price at all, the cheapest dish the user can have is
   assert.match(found.explanation, new RegExp(`cheapest .* ₹${found.cheapest.price} .*above`));
   assert.equal(searchRestaurants(who, {}).cheapest, null);
 });
+
+test('the screen is told how a request was read, and allergies are never among the changeable parts', async () => {
+  const { readAs } = await import('../src/search.ts');
+  assert.deepEqual(readAs({ query: 'something spicy, vegetarian, under 300', max_eta_minutes: 30, avoid_allergens: ['peanut'] }), [
+    { type: 'max_price', value: '300', level: 'limit' }, { type: 'max_eta_minutes', value: '30', level: 'limit' },
+    { type: 'veg', value: 'veg', level: 'limit' }, { type: 'spicy', value: 'spicy', level: 'wish' }]);
+  assert.deepEqual(readAs({ query: 'cheapest masala dosa' }), [{ type: 'food', value: 'masala dosa', level: 'wish' }, { type: 'prefer', value: 'cheapest', level: 'wish' }]);
+  assert.deepEqual(readAs({}), []);
+});

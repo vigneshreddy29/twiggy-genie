@@ -6,7 +6,7 @@ const Taste = ({ value, onChange }: { value: string; onChange: (v: string) => vo
 const Portions = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => <label>Portions<select value={value} onChange={(e) => onChange(Number(e.target.value))}>{[1, 2, 3].map((n) => <option key={n}>{n}</option>)}</select></label>;
 
 /** For the host. The server chooses the dishes; this page only shows and asks. */
-export function Group({ refresh, onReady }: { refresh: () => Promise<void>; onReady: () => Promise<void> }) {
+export function Group({ refresh, onReady }: { refresh: () => Promise<unknown>; onReady: () => Promise<void> }) {
   const [group, setGroup] = useState<any>(undefined);
   const [form, setForm] = useState({ budget: '1000', minutes: '', shared: false });
   const [error, setError] = useState<ApiError | null>(null);
@@ -20,7 +20,7 @@ export function Group({ refresh, onReady }: { refresh: () => Promise<void>; onRe
   const propose = (startNew = false) => run(async () => { await api('POST', `/groups/${group.group_id}/propose`, { ...(startNew && { start_new_cart: true }) }); await refresh(); await onReady(); });
 
   if (group === undefined) return <section className="page narrow"><h1>Group order</h1>{error ? <Problem error={error} retry={() => { setError(null); void load(); }} /> : <p role="status">Loading</p>}</section>;
-  if (!group) return <section className="page narrow"><h1>One order, everyone happy</h1><p>The Jain friend, the spice lover, the one with the nut allergy: share a link and each adds their own rules. Genie picks a dish for every person from one restaurant, within your budget.</p>
+  if (!group) return <section className="page narrow"><h1>One order that fits everyone</h1><p>Share a link and each person adds their own diet, allergies and taste. The server then finds one restaurant with a dish for every person, within your budget.</p>
     <form onSubmit={(e) => { e.preventDefault(); void run(async () => setGroup(await api('POST', '/groups', { budget: Number(form.budget), max_eta_minutes: form.minutes ? Number(form.minutes) : null, shared_dish: form.shared }))); }}>
       <label>Budget for the whole group, in rupees<input type="number" inputMode="numeric" min={1} max={20000} required value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label>
       <label>Deliver within, in minutes (optional)<input type="number" inputMode="numeric" min={1} max={300} value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })} /></label>
@@ -66,7 +66,7 @@ export function Join({ code }: { code: string }) {
     keep({ key: saved?.key ?? r.member_key, entry: r.saved }); setEditing(false); setInfo(await api('GET', `/join/${code}`));
   });
   const leave = () => run(async () => { await api('DELETE', `/join/${code}/me`, undefined, { 'x-member-key': saved.key }); keep(null); setEditing(true); setInfo(await api('GET', `/join/${code}`)); });
-  return <><header className="plain-top"><span className="brand">Twiggy Genie</span></header><main className="page narrow">
+  return <><header className="top"><span className="brand">Twiggy Genie</span></header><main className="page narrow">
     {!info || !choices ? error ? <Problem error={error} retry={load} /> : <p role="status">Opening the group</p> : <>
       <h1>{info.host_name}'s group order in {info.city}</h1>
       <p>In so far: {info.member_names.join(', ')}.</p>

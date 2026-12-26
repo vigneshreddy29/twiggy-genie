@@ -38,5 +38,7 @@ test('evidence says whether a report belongs to the instructions running now', a
   const { body } = await app.http('GET', '/api/evidence');
   assert.equal(body.requests.is_current, body.requests.prompt_version === body.prompt_version);
   assert.ok(body.requests.measures.length > 4);
-  assert.equal(body.scenarios.length, 7);
+  assert.equal(body.scenarios.length, 8);
+  assert.ok(body.dataset.structure.some(([k, v]: string[]) => k!.startsWith('Restaurants / dishes') && v!.startsWith('120 / 3000')));
+  assert.ok(body.dataset.evidence.length && body.dataset.findings.length);
 });

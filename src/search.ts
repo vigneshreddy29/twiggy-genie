@@ -133,6 +133,30 @@ function reasonCodes(query: Understood, found: ReturnType<typeof scan>, closest:
   ].filter((r) => r.count > 0);
 }
 
+/**
+ * What the search took from the request, for the screen to show. "limit" can be changed only by the person; "wish" is a taste.
+ * Allergies and diet are not here: they live in the ledger, which the screen reads on its own.
+ */
+export function readAs(f: Filters) {
+  const q = understand(f.query ?? '');
+  const price = f.max_price ?? q.maxPrice;
+  const spicy = f.min_spice !== undefined ? f.min_spice > 0 : q.spicy;
+  const mild = f.max_spice !== undefined ? f.max_spice < 5 : q.mild;
+  const prefer = f.prefer ?? q.prefer;
+  return [
+    price !== undefined && { type: 'max_price', value: String(price), level: 'limit' },
+    f.max_eta_minutes !== undefined && { type: 'max_eta_minutes', value: String(f.max_eta_minutes), level: 'limit' },
+    f.min_rating !== undefined && { type: 'min_rating', value: String(f.min_rating), level: 'limit' },
+    (f.veg_only || q.veg) && { type: 'veg', value: 'veg', level: 'limit' },
+    q.jain && { type: 'jain', value: 'jain', level: 'limit' },
+    spicy && { type: 'spicy', value: 'spicy', level: 'wish' },
+    mild && { type: 'mild', value: 'mild', level: 'wish' },
+    f.cuisine && { type: 'cuisine', value: f.cuisine, level: 'wish' },
+    q.terms.length > 0 && { type: 'food', value: q.terms.map((t) => t.said).join(' '), level: 'wish' },
+    prefer && prefer !== 'balanced' && { type: 'prefer', value: prefer, level: 'wish' },
+  ].filter((x) => x !== false && x !== undefined && x !== '') as { type: string; value: string; level: 'limit' | 'wish' }[];
+}
+
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
 export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const query = understand(f.query ?? '');

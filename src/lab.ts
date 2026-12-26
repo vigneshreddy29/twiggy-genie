@@ -45,6 +45,18 @@ export const SCENARIOS: Record<string, Scenario> = {
       return { passed: error?.code === 'CART_CHANGED' && await orders(u) === 0, before, after: `${await cartText(db, u)}. Orders: ${await orders(u)}`, receipt: [u, receiptOf(error)] };
     },
   },
+  expired: {
+    title: 'A confirmation that ran out', expected: 'Refused with CONFIRMATION_EXPIRED, and no order is saved.',
+    run: async ({ step, user, orders }, db) => {
+      const u = await user();
+      await step('Add Idli Sambar', () => changeCart(db, u, { dish_id: IDLI }), (c) => `Cart total ₹${c.total}`);
+      const p = (await step('Preview', () => previewOrder(db, u), (x) => `₹${x.total}, valid for 10 minutes`)).value!;
+      const before = await cartText(db, u);
+      await step('Move its end time into the past, instead of waiting 10 minutes', () => db.query(`UPDATE previews SET expires_at = now() - interval '1 second' WHERE id=$1 AND user_id=$2`, [p.confirmation_id, u.id]), () => 'Only this made-up preview changed');
+      const { error } = await step('Place the order with it', () => placeOrder(db, u, p.confirmation_id, false, 'eval'), (x) => `Order ${x.order_id}`);
+      return { passed: error?.code === 'CONFIRMATION_EXPIRED' && await orders(u) === 0, before, after: `${await cartText(db, u)}. Orders: ${await orders(u)}`, receipt: [u, receiptOf(error)] };
+    },
+  },
   allergy: {
     title: 'A dish the person is allergic to', expected: 'Refused with ALLERGEN_BLOCKED, and the cart stays empty.',
     run: async ({ step, user }, db) => {
@@ -141,6 +153,14 @@ export function evidence() {
         measures: [...text.split('\n\n').slice(0, 5).join('\n').matchAll(/^\| (?!Measure|Id|-)([^|]+?) \| ([^|]+?) \|$/gm)].map((m) => [m[1]!, m[2]!]), passed: /Passed: \*\*([^*]+)\*\*/.exec(text)?.[1] ?? null };
     } catch { return null; }
   };
-  return { prompt_version: PROMPT_VERSION, requests: read('results.md'), conversations: read('journeys.md'),
+  // The audit's own two tables; a test already fails if that file and the data disagree.
+  const audit = (heading: string) => {
+    try {
+      const part = readFileSync(new URL('../docs/DATASET_AUDIT.md', import.meta.url), 'utf8').split(`## ${heading}`)[1]?.split('\n## ')[0] ?? '';
+      return [...part.matchAll(/^\| (?!Check|Finding|-)([^|]+?) \| ([^|]+?) \|$/gm)].map((m) => [m[1]!, m[2]!]);
+    } catch { return []; }
+  };
+  return { prompt_version: PROMPT_VERSION, dataset: { structure: audit('Structure'), evidence: audit('Allergy and diet evidence'), findings: audit('Findings that shape the product') },
+    requests: read('results.md'), conversations: read('journeys.md'),
     scenarios: Object.entries(SCENARIOS).map(([id, { title, expected }]) => ({ id, title, expected })) };
 }

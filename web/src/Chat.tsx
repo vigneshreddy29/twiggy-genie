@@ -1,26 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { DishArt } from './Art.tsx';
 import { ApiError, talk } from './api.ts';
-import { asError, Dish, Problem } from './parts.tsx';
+import { asError, Dish, Photo, Problem } from './parts.tsx';
+import { type Asked, Evidence, Reading, Recovery } from './Rules.tsx';
 
-export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; options?: { dishes: any[]; why_first: string[] }; fallback?: boolean; ordered?: boolean }
+export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean }
 const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', get_menu: 'Read a menu', add_to_cart: 'Changed the cart', view_cart: 'Looked at the cart', preview_order: 'Prepared a preview', place_order: 'Placed the order', track_order: 'Checked the order', cancel_order: 'Cancelled the order' };
 /** Each city serves different food, so only suggest what an open restaurant there really has. */
 const ideas = (city: string): [say: string, picture: string][] => [
   ['Something spicy and veg under 300', 'Kadai Paneer'],
-  city === 'Delhi' ? ['Order one chole bhature', 'Chole Bhature'] : ['Order one idli sambar', 'Idli'],
+  city === 'Delhi' ? ['Order one chole bhature', 'Chole Bhature'] : ['Order one idli sambar', 'Idli Sambar'],
   ['Chennai', 'Hyderabad'].includes(city) ? ['No peanuts, show me biryani', 'Hyderabadi Chicken Biryani'] : ['No peanuts, show me pani puri', 'Pani Puri'],
-  ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Show me something sweet', 'Gulab Jamun'] : ['Show me a veg thali', 'Veg Thali'],
+  ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Show me something sweet', 'Gulab Jamun'] : ['Show me a veg thali', 'Veg Thali (Coastal)'],
 ];
-const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Midnight cravings' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
-export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview, onSlip, name, city }: { name: string; city: string; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<void>; onPreview: (p: any) => void; onSlip?: () => void }) {
+export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview, onReview, name, city, active }: { name: string; city: string; active: any[]; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<any>; onPreview: (p: any) => void; onReview?: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ error: ApiError; message: string } | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [lines, busy, error]);
+  // Bring the latest question to the top, so its answer reads from the start.
+  const asks = lines.filter((l) => l.who === 'you').length;
+  useEffect(() => { const a = area.current; const last = a && [...a.querySelectorAll<HTMLElement>('.line.you')].at(-1); if (a) a.scrollTo({ top: last ? last.offsetTop - a.offsetTop - 16 : a.scrollHeight }); }, [asks, busy]);
+  useEffect(() => { if (waiting || error || lines.at(-1)?.who === 'news') area.current?.scrollTo({ top: area.current.scrollHeight }); }, [waiting, error, lines.length]);
 
   const send = async (message: string) => {
     if (!message.trim() || busy) return;
@@ -32,6 +34,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
       await talk(message, (e) => {
         if (e.type === 'text') change((l) => ({ ...l, text: l.text + e.text }));
         else if (e.type === 'tool') change((l) => ({ ...l, tools: [...l.tools!, e] }));
+        else if (e.type === 'search') change((l) => ({ ...l, search: e }));
         else if (e.type === 'options') change((l) => ({ ...l, options: e }));
         else if (e.type === 'fallback') change((l) => ({ ...l, fallback: true }));
         else if (e.type === 'cart') void refresh();
@@ -42,30 +45,40 @@ export function Chat({ lines, setLines, waiting, setWaiting, refresh, onPreview,
     } catch (e) { failed = asError(e); }
     if (failed) { setError({ error: failed, message }); setLines((l) => l.filter((x) => x.who !== 'genie' || x.text || x.tools?.length)); }
     setBusy(false);
-    await refresh();
+    // Keep the rules as they were for this answer, so an old message never shows a rule that came later.
+    const now = await refresh();
+    if (now) change((l) => ({ ...l, active: now.rules.active }));
     box.current?.focus();
   };
 
+  const form = <form className="say" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+    <label className="sr" htmlFor="say">Message to Genie</label>
+    <textarea id="say" ref={box} rows={1} maxLength={1000} value={text} placeholder="Tell Genie what you want" onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }} />
+    <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Answering' : 'Ask'}</button>
+  </form>;
+
+  if (!lines.length) return <section className="chat fresh" aria-label="Chat with Genie">
+    <h1>What would you like to eat{name && `, ${name}`}?</h1>
+    <p>Say it your way, in English or Hinglish. Genie finds dishes that fit your rules, and nothing is ordered until you approve it.</p>
+    {form}
+    <ul className="ideas">{ideas(city).map(([t, picture]) => <li key={t}><button type="button" onClick={() => void send(t)}><Photo name={picture} /><span>{t}</span></button></li>)}</ul>
+  </section>;
+
   return <section className="chat" aria-label="Chat with Genie">
-    <div className="lines-area" role="log" aria-live="polite" aria-busy={busy}>
-      {!lines.length && <div className="hello"><h1>{greeting()}{name && `, ${name}`}. What are you craving?</h1><p>Type it like you’d tell a friend. Genie finds dishes that suit you and always asks before ordering. You can write in Hinglish too.</p>
-        <ul>{ideas(city).map(([t, picture]) => <li key={t}><button type="button" onClick={() => void send(t)}><DishArt name={picture} size={76} /><span>{t}</span></button></li>)}</ul></div>}
-      {lines.map((l, i) => <div key={i} className={`line ${l.who}`}>
+    <div className="lines-area" role="log" aria-live="polite" aria-busy={busy} ref={area}>
+      {lines.map((l, i) => { const rules = l.active ?? active; return <div key={i} className={`line ${l.who}`}>
         <span className="sr">{l.who === 'you' ? 'You said' : l.who === 'genie' ? 'Genie said' : 'Order update'}</span>
+        {l.search && <Reading asked={l.search.asked} active={rules} />}
         {l.fallback && <p className="fallback">Answered without AI</p>}
-        {l.text ? <p className="said">{l.text.trim()}</p> : busy && l.who === 'genie' && <p className="said thinking">{l.tools?.length ? 'Peeking into the kitchens…' : 'Hmm, let me think…'}</p>}
-        {l.options && <ul className="dishes">{l.options.dishes.map((d, n) => <Dish key={d.dish_id} dish={d} refresh={refresh} why={n === 0 ? l.options!.why_first : undefined} />)}</ul>}
-        {l.tools && l.tools.length > 0 && <details className="trace"><summary>{l.tools.length === 1 ? '1 step' : `${l.tools.length} steps`} Genie took</summary><ol>{l.tools.map((t, n) => <li key={n} className={t.ok ? '' : 'refused'}><b>{TOOL[t.name] ?? t.name}</b>{t.ok ? '' : ', refused'}. {t.summary} <span className="muted">({t.name}, {t.ms} ms)</span></li>)}</ol></details>}
-      </div>)}
+        {l.text ? <p className="said">{l.text.trim()}</p> : busy && l.who === 'genie' && <p className="said thinking">{l.tools?.length ? 'Checking the menus' : 'Reading your request'}</p>}
+        {l.search && l.search.found.total === 0 ? <Recovery found={l.search.found} asked={l.search.asked} active={rules} refresh={refresh} />
+          : l.options && <ul className="dishes">{l.options.dishes.map((d, n) => <Dish key={d.dish_id} dish={d} refresh={refresh} first={n === 0}><Evidence dish={d} asked={l.search?.asked ?? []} active={rules} why={n === 0 ? l.options!.why_first : undefined} /></Dish>)}</ul>}
+        {l.tools && l.tools.length > 0 && <details className="trace"><summary>{l.tools.length === 1 ? '1 step' : `${l.tools.length} steps`} Genie took</summary><ol>{l.tools.map((t, n) => <li key={n}><b>{TOOL[t.name] ?? t.name}</b>{t.ok ? '' : <span className="reason">, refused</span>}. {t.summary} <code>{t.name}</code> <span className="muted">{t.ms} ms</span></li>)}</ol></details>}
+      </div>; })}
       {error && <Problem error={error.error} retry={() => void send(error.message)} />}
-      {waiting && !busy && <div className="answers"><button type="button" className="primary" onClick={() => void send('Yes')}>Yes, place the order</button><button type="button" className="secondary" onClick={() => void send('No, not now')}>Not now</button>{onSlip && <button type="button" className="link phone-only" onClick={onSlip}>See the full order slip</button>}</div>}
-      <div ref={end} />
+      {waiting && !busy && <div className="answers"><button type="button" className="primary" onClick={() => void send('Yes')}>Yes, place the order</button><button type="button" className="secondary" onClick={() => void send('No, not now')}>Not now</button>{onReview && <button type="button" className="link" onClick={onReview}>See every check first</button>}</div>}
     </div>
-    <form onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-      <label className="sr" htmlFor="say">Message to Genie</label>
-      <textarea id="say" ref={box} rows={1} maxLength={1000} value={text} placeholder="What would you like to eat?" onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }} />
-      <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Answering' : 'Send'}</button>
-    </form>
+    {form}
   </section>;
 }

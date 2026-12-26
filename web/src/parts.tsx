@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { DishArt } from './Art.tsx';
 import { ApiError, DIETS, api, nice, rupees } from './api.ts';
+import { PHOTOS } from './photos.ts';
 
 export const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: 'This page had a problem. Reload it and try again.' }));
 
@@ -9,16 +9,19 @@ export function Problem({ error, retry }: { error: ApiError | null; retry?: () =
   return <div className="problem" role="alert"><p>{error.message}</p>{retry && <button type="button" onClick={retry}>Try again</button>}</div>;
 }
 
-/** The green or red square that every Indian food label carries, with words for screen readers. */
+/** The square mark that every Indian food label carries, with words for screen readers. */
 export function VegMark({ type }: { type: string }) {
   return <span className={`vegmark ${type}`} role="img" aria-label={type === 'veg' ? 'Vegetarian' : type === 'egg' ? 'Contains egg' : 'Non-vegetarian'} />;
 }
-const SPICE = ['not spicy', 'mild', 'a little spicy', 'spicy', 'very spicy', 'extremely spicy'];
-
-export interface Shared { refresh: () => Promise<void>; version: number }
+/** An example picture of this kind of dish, not of the restaurant's own plate. The app says so wherever pictures appear. */
+export function Photo({ name }: { name: string }) {
+  const kind = name.replace(/ \((?:Regular|Large|Combo|Special)\)$/, '');
+  const photo = PHOTOS[kind];
+  return photo ? <img className="photo" src={`/dishes/${photo.file}`} alt="" width="320" height="240" loading="lazy" decoding="async" /> : <span className="photo none" aria-hidden="true">{kind[0]}</span>;
+}
 
 /** Adds a dish. If the cart holds another restaurant's food, the person decides here whether to start again. */
-export function AddButton({ dish, refresh, label = 'Add' }: { dish: { dish_id: string; name: string }; refresh: () => Promise<void>; label?: string }) {
+export function AddButton({ dish, refresh, label = 'Add' }: { dish: { dish_id: string; name: string }; refresh: () => Promise<unknown>; label?: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'added'>('idle');
   const [error, setError] = useState<ApiError | null>(null);
   const add = async (startNew = false) => {
@@ -36,20 +39,19 @@ export function AddButton({ dish, refresh, label = 'Add' }: { dish: { dish_id: s
   </div>;
 }
 
-export function Dish({ dish, refresh, why, children }: { dish: any; refresh?: () => Promise<void>; why?: string[]; children?: ReactNode }) {
+export function Dish({ dish, refresh, first, children }: { dish: any; refresh?: () => Promise<unknown>; first?: boolean; children?: ReactNode }) {
   const blocked = dish.can_order === false;
-  return <li className={blocked ? 'dish blocked' : 'dish'}>
-    <DishArt name={dish.name} size={72} />
+  return <li className={`dish${blocked ? ' blocked' : ''}${first ? ' first' : ''}`}>
+    <Photo name={dish.name} />
     <div className="grow">
-      <div className="name"><VegMark type={dish.veg_type} /><strong>{dish.name}</strong><i /><b className="price">{rupees(dish.price)}</b></div>
-      {dish.restaurant_name && <div>{dish.restaurant_name}</div>}
-      <div className="muted">about {dish.eta_minutes} min, rated {dish.rating}, {SPICE[dish.spice_level]}</div>
-      <div className="muted">{dish.allergens.length ? `Contains ${dish.allergens.map(nice).join(', ')}` : 'No allergens listed by the restaurant'}</div>
-      {blocked && <div className="reason">{dish.why_not.join(' ')}</div>}
-      {children}
+      <h4><VegMark type={dish.veg_type} />{dish.name}</h4>
+      {dish.restaurant_name && <p className="from">{dish.restaurant_name}</p>}
+      <p className="muted"><b className="price">{rupees(dish.price)}</b> <span>{dish.eta_minutes} min</span> <span>Rated {dish.rating}</span></p>
+      <p className="muted">{dish.allergens.length ? `Contains ${dish.allergens.map(nice).join(', ')}` : 'No allergens on record'}</p>
+      {blocked && <p className="reason">{dish.why_not.join(' ')}</p>}
     </div>
     {refresh && !blocked && <AddButton dish={dish} refresh={refresh} />}
-    {why && why.length > 0 && <div className="why">Why Genie picked this first<ul>{why.map((w) => <li key={w}>{w}</li>)}</ul></div>}
+    {children}
   </li>;
 }
 

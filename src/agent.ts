@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Message, Model, ToolSpec } from './llm.ts';
 import { understand } from './query.ts';
 import { normaliseAllergens, type Diet } from './safety.ts';
+import { readAs } from './search.ts';
 
 export type AgentEvent =
   | { type: 'text'; text: string }
@@ -14,6 +15,8 @@ export type AgentEvent =
   | { type: 'fallback' }
   /** The dishes behind the reply, straight from the server's search. The screen shows these, not numbers the AI wrote. */
   | { type: 'options'; dishes: any[]; why_first: string[] }
+  /** How the server read the request, and why nothing fitted if nothing did. For the screen only; the AI does not see it. */
+  | { type: 'search'; asked: ReturnType<typeof readAs>; found: any }
   | { type: 'done'; usage: Usage };
 export interface Usage { inputTokens: number; outputTokens: number; toolCalls: number; model: string }
 
@@ -186,6 +189,10 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       dishes: result.data.total ? result.data.restaurants.flatMap((r: any) => r.dishes.map((d: any) => ({ ...d, restaurant_id: r.restaurant_id, restaurant_name: r.name }))) : result.data.alternatives,
       why: result.data.ranking.why_first, first: result.data.ranking.first_dish_id,
     };
+    if (name === 'search_restaurants' && result.ok && args.limit !== 1) {
+      const { total, explanation, reasons, closest, alternatives, cheapest, blocked } = result.data;
+      emit({ type: 'search', asked: readAs(args), found: { total, explanation, reasons, closest, alternatives, cheapest, blocked } });
+    }
     if (name === 'add_to_cart' && result.ok) shown = undefined;
     usage.toolCalls++;
     emit({ type: 'tool', name, args, ok: result.ok, summary: summarise(name, result.ok, result.data), ms: Date.now() - start });

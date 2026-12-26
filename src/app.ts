@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { catalogue } from './catalogue.ts';
 import { LABELLED } from './safety.ts';
 import { changeGroup, changeOwnEntry, createGroup, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
-import { getMenu } from './search.ts';
+import { getMenu, readAs } from './search.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
 const HTTP_STATUS: Record<string, number> = {
@@ -109,6 +109,8 @@ export function createApp(db: Db, model?: Model) {
     const input = parse(profileShape.extend(loginShape.shape), req.body);
     await startSession(res, await createUser(db, input, input));
   });
+  // Someone who wants to look around first. Same rules, own cart; without an email the account cannot be opened again later.
+  app.post('/api/guest', limiter(20), async (req, res) => { await startSession(res, await createUser(db, parse(profileShape, req.body))); });
   app.post('/api/login', limiter(20), async (req, res) => {
     const { email, password } = parse(loginShape, req.body);
     await startSession(res, await logIn(db, email, password));
@@ -153,7 +155,10 @@ export function createApp(db: Db, model?: Model) {
   api.delete('/mcp-token', personOnly, async (_req, res) => { await revokeAssistants(db, me(res).id); res.json({ ok: true }); });
   api.get('/constraints', async (_req, res) => { res.json(await listConstraints(db, me(res))); });
   api.delete('/constraints/:id', personOnly, async (req, res) => { await removeConstraint(db, me(res), String(req.params.id)); res.json(await listConstraints(db, me(res))); });
-  api.post('/search', async (req, res) => { res.json(await searchFor(db, me(res), parse(searchInput, req.body ?? {}), source(res))); });
+  api.post('/search', async (req, res) => {
+    const filters = parse(searchInput, req.body ?? {});
+    res.json({ ...await searchFor(db, me(res), filters, source(res)), asked: readAs(filters) });
+  });
   api.get('/restaurants/:id/menu', async (req, res) => {
     const limits = await readLimits(db, me(res).id);
     res.json(getMenu(me(res), req.params.id, limits.avoid_allergens, limits.diet));

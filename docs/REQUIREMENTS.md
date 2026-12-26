@@ -20,7 +20,7 @@ States: NOT STARTED, IMPLEMENTED, LOCALLY VERIFIED, LIVE VERIFIED, BLOCKED. Noth
 | Bonus | Group orders by shared link | part of 30 | D-07 | `src/groups.ts`, `src/allocate.ts` | `test/groups.test.ts`, `test/allocate.test.ts`, browser check | LOCALLY VERIFIED |
 | Bonus | Hinglish | part of 30 | D-08 | `src/agent.ts`, `src/query.ts` | `test/hinglish.test.ts`, `evals/journeys.ts` (P1 to P8) | Code LOCALLY VERIFIED; paired runs with the real AI not finished |
 | Plan | Ranking with reasons, smallest change that would work, decision receipts | supports M2 and M5 | D-01 to D-06 | `src/ranking.ts`, `src/search.ts`, `src/receipts.ts` | `test/ranking.test.ts`, `test/quality.test.ts`, `test/receipts.test.ts`, browser check | LOCALLY VERIFIED |
-| Plan | Judge lab and evidence page at `/judge` | supports M5 and M6 | U-03 | `src/lab.ts`, `web/src/Judge.tsx` | `test/lab.test.ts`, browser check | LOCALLY VERIFIED |
+| Plan | Verification Lab at `/judge`: eight scenarios, a live MCP session, dataset and evaluation evidence | supports M5 and M6 | U-03 | `src/lab.ts`, `web/src/Lab.tsx` | `test/lab.test.ts`, browser check | LOCALLY VERIFIED |
 
 The brief does not split the 30 bonus marks between features. It says a bonus must work live, and that the project total is capped at 100.
 

@@ -176,3 +176,17 @@ test('a database made by the first version upgrades without losing an allergy or
     await upgraded.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a guest gets an own account with the same rules, and nothing of anyone else', async () => {
+  const start = (body: unknown) => fetch(`${app.base}/api/guest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await start({ diet: 'anything', allergens: [], city: 'Bengaluru', budget: 500 })).status, 400);
+  const res = await start({ diet: 'veg', allergens: ['gluten'], city: 'Bengaluru', budget: 500 });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('set-cookie')!, /^twiggy=[\w-]+;.*HttpOnly;.*SameSite=Lax/i);
+  const { user } = await res.json() as any;
+  assert.equal(user.email, null);
+  const token = await app.token(user.id, 'session');
+  assert.equal((await app.http('POST', '/api/cart', token, { dish_id: upma })).body.error.code, 'ALLERGEN_BLOCKED');
+  assert.deepEqual((await app.http('GET', '/api/cart', token)).body.items, []);
+  assert.equal((await app.http('GET', '/api/orders/latest', token)).status, 404);
+});
