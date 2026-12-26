@@ -11,6 +11,7 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.ts",
     "test": "node --test \"test/*.test.ts\"",
     "eval": "node --env-file-if-exists=.env evals/run.ts",
+    "audit": "node scripts/audit.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
