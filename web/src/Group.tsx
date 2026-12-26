@@ -20,7 +20,7 @@ export function Group({ refresh, onReady }: { refresh: () => Promise<void>; onRe
   const propose = (startNew = false) => run(async () => { await api('POST', `/groups/${group.group_id}/propose`, { ...(startNew && { start_new_cart: true }) }); await refresh(); await onReady(); });
 
   if (group === undefined) return <section className="page narrow"><h1>Group order</h1>{error ? <Problem error={error} retry={() => { setError(null); void load(); }} /> : <p role="status">Loading</p>}</section>;
-  if (!group) return <section className="page narrow"><h1>Order together</h1><p>Share a link. Everyone adds their own diet, allergies and taste, and Genie picks one dish per person from one restaurant, within your budget.</p>
+  if (!group) return <section className="page narrow"><h1>One order, everyone happy</h1><p>The Jain friend, the spice lover, the one with the nut allergy: share a link and each adds their own rules. Genie picks a dish for every person from one restaurant, within your budget.</p>
     <form onSubmit={(e) => { e.preventDefault(); void run(async () => setGroup(await api('POST', '/groups', { budget: Number(form.budget), max_eta_minutes: form.minutes ? Number(form.minutes) : null, shared_dish: form.shared }))); }}>
       <label>Budget for the whole group, in rupees<input type="number" inputMode="numeric" min={1} max={20000} required value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label>
       <label>Deliver within, in minutes (optional)<input type="number" inputMode="numeric" min={1} max={300} value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })} /></label>

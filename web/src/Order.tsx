@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useState } from 'react';
 import { type ApiError, api, nice, rupees } from './api.ts';
+import { DishArt, Scooter } from './Art.tsx';
 import { asError, Problem } from './parts.tsx';
 
 const STAMP: Record<string, string> = {
@@ -63,7 +64,7 @@ export function Requirements({ rules, refresh, onEditProfile }: { rules: any; re
   const [error, setError] = useState<ApiError | null>(null);
   const words = (r: any) => (r.type === 'diet' ? `${r.value === 'nonveg' ? 'Any' : r.value[0].toUpperCase() + r.value.slice(1)} diet` : r.type === 'allergen' ? `No ${nice(r.value)}` : r.type === 'max_total' ? `Up to ${rupees(Number(r.value))}` : `Within ${r.value} minutes`);
   const remove = async (id: string) => { setError(null); try { await api('DELETE', `/constraints/${id}`); setAsking(null); await refresh(); } catch (e) { setError(asError(e)); } };
-  return <section className="rules"><h2>Rules for this order</h2>
+  return <section className="rules"><h2>Genie is looking out for</h2>
     <ul>{rules.active.map((r: any) => <li key={r.id}>
       <span><b>{words(r)}</b> <span className="muted">{r.source === 'profile' ? 'from your profile' : r.source === 'app' ? 'you set this' : 'you said this in a chat'}</span></span>
       {r.source === 'profile' ? <button type="button" className="link" onClick={onEditProfile} aria-label={`Change ${words(r)} in your profile`}>Change</button>
@@ -80,9 +81,9 @@ export function CartPanel({ cart, refresh, onReview, onMenu }: { cart: any; refr
   useEffect(() => setError(null), [cart.version]);
   const run = async (work: () => Promise<unknown>) => { setBusy(true); setError(null); try { await work(); } catch (e) { setError(asError(e)); } setBusy(false); };
   const set = (dish_id: string, quantity: number) => run(async () => { await api('POST', '/cart', { dish_id, quantity, mode: 'set' }); await refresh(); });
-  if (!cart.items.length) return <section className="cart"><h2>Your cart</h2><p>Nothing here yet. Tell Genie what you feel like, or <button type="button" className="link" onClick={onMenu}>look through the menu</button>.</p></section>;
+  if (!cart.items.length) return <section className="cart"><h2>Your cart is hungry too</h2><p>Tell Genie what you feel like, or <button type="button" className="link" onClick={onMenu}>look through the menu</button>.</p></section>;
   return <section className="cart" aria-busy={busy}><h2>Your cart</h2><p className="muted">{cart.restaurant_name}, about {cart.eta_minutes} minutes</p>
-    <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><span className="grow">{i.name}<span className="muted"> {rupees(i.price)} each</span></span>
+    <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><DishArt name={i.name} size={44} /><span className="grow">{i.name}<span className="muted"> {rupees(i.price)} each</span></span>
       {cart.group ? <span>{i.quantity}</span> : <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite">{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}
       <span className="money">{rupees(i.line_total)}</span></li>)}</ul>
     {cart.group && <><People list={cart.group.assignments} />{!cart.group.up_to_date && <p className="reason">Someone changed their entry. Ask for a new proposal on the group page.</p>}</>}
@@ -103,9 +104,10 @@ export function Tracking({ order, refresh }: { order: any; refresh: () => Promis
   const reached = new Map<string, string>(order.history.map((h: any) => [h.status, h.at]));
   const cancel = async () => { setError(null); try { await api('POST', `/orders/${order.order_id}/cancel`); } catch (e) { setError(asError(e)); } setAsking(false); await refresh(); };
   const cancelled = order.status === 'CANCELLED';
-  return <section className="tracking"><h2>{cancelled ? 'Order cancelled' : order.status === 'DELIVERED' ? 'Order delivered' : 'Order on its way'}</h2>
+  return <section className="tracking"><h2>{cancelled ? 'Order cancelled' : order.status === 'DELIVERED' ? 'Delivered. Enjoy your meal!' : 'Your food is on its way'}</h2>
     <p>{order.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')} from {order.restaurant_name}, {rupees(order.total)}</p>
     {order.assignments && <People list={order.assignments} />}
+    {!cancelled && <div className="road" style={{ '--way': STAGES.indexOf(order.status) / (STAGES.length - 1) } as CSSProperties}><Scooter /></div>}
     <ol className="stages">{(cancelled ? [...STAGES.filter((s) => reached.has(s)), 'CANCELLED'] : STAGES).map((s) => <li key={s} className={reached.has(s) ? 'done' : ''} aria-current={s === order.status ? 'step' : undefined}>{STAGE_WORDS[s]}{reached.has(s) && <time>{new Date(reached.get(s)!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>}</li>)}</ol>
     <p className="muted">Order {order.order_id}. Delivery is simulated and runs faster than a real one.</p>
     {receipt && <Checks receipt={receipt} />}

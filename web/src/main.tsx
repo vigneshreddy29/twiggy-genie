@@ -59,7 +59,7 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
     <main>
       {view === 'menu' ? <Menu refresh={refresh} version={version} /> : view === 'group' ? <Group refresh={refresh} onReady={async () => { await review(); go('cart'); }} /> : view === 'receipts' ? <Receipts version={version} />
         : view === 'account' ? <Account user={user} choices={choices} onSaved={async () => { await reload(); await refresh(); }} onLogout={() => { api('POST', '/logout').then(onOut, (e) => setError(asError(e))); }} />
-          : <Chat lines={lines} setLines={setLines} waiting={waiting} setWaiting={setWaiting} refresh={refresh} onPreview={setPreview} onSlip={preview ? () => go('cart') : undefined} />}
+          : <Chat name={user.name} city={user.city} lines={lines} setLines={setLines} waiting={waiting} setWaiting={setWaiting} refresh={refresh} onPreview={setPreview} onSlip={preview ? () => go('cart') : undefined} />}
     </main>
     <aside aria-label="Your order">
       <Problem error={error} retry={() => void refresh()} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Thali } from './Art.tsx';
 import { type ApiError, api, nice, rupees } from './api.ts';
 import { asError, type Choices, DietAndAllergies, Dish, Problem } from './parts.tsx';
 import { Checks } from './Order.tsx';
@@ -20,7 +21,7 @@ export function Menu({ refresh, version }: { refresh: () => Promise<void>; versi
   if (menu) return <section className="page"><button type="button" className="link" onClick={() => setMenu(null)}>Back to restaurants</button><h1>{menu.name}</h1>
     <p>{menu.cuisine}, rated {menu.rating}, {menu.is_open ? `open ${menu.open_hours}` : 'closed now'}</p>
     <ul className="dishes">{[...menu.dishes].sort((a, b) => Number(b.can_order) - Number(a.can_order)).map((d) => <Dish key={d.dish_id} dish={d} refresh={menu.is_open ? refresh : undefined} />)}</ul></section>;
-  return <section className="page"><h1>Menu</h1>
+  return <section className="page"><h1>What’s cooking{result ? ` in ${result.city}` : ''}</h1>
     <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); setAsked(query.trim()); }}><label className="sr" htmlFor="find">Search dishes</label>
       <input id="find" type="search" maxLength={100} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Dish, cuisine or “spicy veg under 300”" /><button type="submit" className="primary">Search</button></form>
     <Problem error={error} retry={() => setTries(tries + 1)} />
@@ -101,8 +102,8 @@ export function Welcome({ choices, onIn }: { choices: Choices; onIn: () => Promi
     } catch (e) { setError(asError(e)); }
     setBusy(false);
   };
-  return <main className="welcome"><div className="pitch"><p className="brand">Twiggy Genie</p><h1>Say what you want to eat. Nothing is ordered until you say yes.</h1>
-    <p>Genie searches real menus, checks every dish against your diet and allergies, and shows you the full bill first.</p><p><a href="/judge">See the checks run live</a></p></div>
+  return <main className="welcome"><div className="pitch"><p className="brand">Twiggy Genie</p><h1>Bhookh lagi? Just tell Genie.</h1>
+    <p>Craving something spicy under ₹300? No peanuts, please? Say it like you’d say it to a friend. Genie finds it, checks it against your diet and allergies, and orders only when you say yes.</p><p><a href="/judge">Watch our safety checks run live</a></p><Thali /></div>
     <form onSubmit={(e) => { e.preventDefault(); void go(); }}><h2>{fresh ? 'Create your account' : 'Log in'}</h2>
       <label>Email<input type="email" required autoComplete="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
       <label>Password<input type="password" required minLength={8} autoComplete={fresh ? 'new-password' : 'current-password'} value={form.password} onChange={(e) => set({ password: e.target.value })} /><span className="muted">At least 8 characters</span></label>
