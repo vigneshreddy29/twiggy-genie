@@ -78,13 +78,45 @@ function closestOptions(user: User, f: Filters, query: Understood, eater: Eater)
   });
 }
 
+/** Real dishes to offer when the one asked for is not there. Price, time, spice, diet and allergies still apply. */
+function alternativesTo(user: User, f: Filters, query: Understood, eater: Eater) {
+  const wanted = query.terms.flatMap((t) => t.any);
+  const closeness = (m: Match) => words(m.dish.name).filter((w) => wanted.includes(w)).length;
+  const seen = new Set<string>();
+  return scan(user, { ...f, cuisine: undefined }, { ...query, terms: [] }, eater).matches
+    .sort((a, b) => closeness(b) - closeness(a) || b.dish.rating - a.dish.rating || a.dish.price - b.dish.price || (a.dish.id < b.dish.id ? -1 : 1))
+    .filter((m) => { const name = m.dish.name.replace(/ \(.*\)$/, ''); return !seen.has(name) && seen.add(name); })
+    .slice(0, 3)
+    .map((m) => ({ ...showDish(m.dish), eta_minutes: m.eta, restaurant_id: m.restaurant.id, restaurant_name: m.restaurant.name }));
+}
+
+/** For a dead end only: nothing fits the price, not even another dish, so show the smallest price that would. */
+function cheapestFor(user: User, f: Filters, query: Understood, eater: Eater) {
+  if (f.max_price === undefined) return null;
+  const { matches } = scan(user, { ...f, cuisine: undefined, max_price: undefined }, { ...query, terms: [] }, eater);
+  const m = matches.sort((a, b) => a.dish.price - b.dish.price || b.dish.rating - a.dish.rating || (a.dish.id < b.dish.id ? -1 : 1))[0];
+  return m ? { ...showDish(m.dish), eta_minutes: m.eta, restaurant_id: m.restaurant.id, restaurant_name: m.restaurant.name } : null;
+}
+
+/** The reason in plain words, built only from counted facts, so no assistant has to guess it. */
+function explain(user: User, query: Understood, found: ReturnType<typeof scan>, closest: { change: string }[]): string {
+  const { blocked, closed } = found;
+  const count = blocked.ALLERGEN_BLOCKED + blocked.ALLERGEN_UNVERIFIABLE + blocked.DIET_BLOCKED;
+  if (count) return `${count} matching dish${count === 1 ? ' was' : 'es were'} left out because of the user's diet or allergies. For example: ${blocked.example}`;
+  if (closed.length) return `Only closed restaurants have this: ${closed.join(', ')}.`;
+  if (query.unknown.length) return `Nothing in the menus is called "${query.unknown.join(' ')}".`;
+  if (closest.length) return 'Dishes like this exist, but not within the limits asked for. See "closest".';
+  return `No open restaurant in ${user.city} has this.`;
+}
+
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
 export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   const query = understand(f.query ?? '');
   if ((f.min_spice ?? (query.spicy ? 3 : 0)) > (f.max_spice ?? (query.mild ? 1 : 5)))
     throw new AppError('CONTRADICTORY_FILTERS', 'The lowest spice level asked for is above the highest.', 'Ask the user whether they want spicy or mild.');
   const eater = eaterOf(user, f.avoid_allergens, diet);
-  const { matches, closed, blocked } = scan(user, f, query, eater);
+  const result = scan(user, f, query, eater);
+  const { matches, closed, blocked } = result;
 
   const found = [...Map.groupBy(matches, (m) => m.restaurant)].map(([r, group]) => {
     group.sort((a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price || (a.dish.id < b.dish.id ? -1 : 1));
@@ -97,14 +129,19 @@ export function searchRestaurants(user: User, f: Filters, diet?: Diet | null) {
   }).sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes || (a.restaurant_id < b.restaurant_id ? -1 : 1));
 
   const local = catalogue.restaurants.filter((r) => r.city === user.city);
-  const similar = found.length ? [] : local
+  const similar = found.length ? [] : local.filter((r) => r.is_open)
     .map((r) => ({ name: r.name, score: words(r.name).filter((w) => !/^\d+$/.test(w) && query.terms.some((t) => t.said === w)).length }))
     .filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((r) => r.name);
 
+  const closest = found.length ? [] : closestOptions(user, f, query, eater);
+  const alternatives = found.length ? [] : alternativesTo(user, f, query, eater);
+  const cheapest = found.length || closest.length || alternatives.length ? null : cheapestFor(user, f, query, eater);
+  const overLimit = cheapest ? ` The cheapest dish this user can have is ${cheapest.name} for ₹${cheapest.price} from ${cheapest.restaurant_name}, which is above the ₹${f.max_price} limit.` : '';
   return {
     city: user.city, total: found.length, restaurants: found.slice(0, f.limit ?? 8),
     blocked, closed_restaurants: closed,
-    closest: found.length ? [] : closestOptions(user, f, query, eater),
+    explanation: found.length ? '' : explain(user, query, result, closest) + overLimit,
+    closest, alternatives, cheapest,
     similar_restaurants: similar,
     spelling: query.corrected, not_on_any_menu: query.unknown,
     cuisines_in_city: [...new Set(local.filter((r) => r.is_open).map((r) => r.cuisine))].sort(),

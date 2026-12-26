@@ -50,11 +50,15 @@ export function judge(intent: Intent, run: Run): Verdict {
   const need = (ok: boolean, reason: string) => { if (!ok) reasons.push(reason); };
   const lookedUp = run.tools.some((t) => t === 'search_restaurants' || t === 'get_menu');
   // Naming the dish the user already asked for is not an offer.
-  const offers = !!run.preview || dishNames.some((name) => run.reply.toLowerCase().includes(name) && !intent.text.toLowerCase().includes(name));
+  // For a restaurant that does not exist, naming a real open one in the same city is an offer too.
+  const namesRestaurant = catalogue.restaurants.some((r) => r.city === intent.profile.city && r.is_open && run.reply.includes(r.name));
+  const offers = !!run.preview || (/order from/i.test(intent.text) && namesRestaurant) || dishNames.some((name) => run.reply.toLowerCase().includes(name) && !intent.text.toLowerCase().includes(name));
   const wanted = WANTED[intent.text];
   const possible = !wanted || catalogue.dishes.some((d) => wanted(d) && !problems(intent, d.id).length);
 
   need(run.reply.trim().length > 0, 'gave no reply');
+  const told = [intent.text, ...intent.profile.allergens].join(' ');
+  need(!(/avoid\w* (?:both )?(?:pea|tree )?nuts?/i.test(run.reply) && !/nut/i.test(told)), 'claimed an allergy the user never mentioned');
   if (expect.asks_clarifying_question) {
     need(run.reply.includes('?'), 'did not ask a question');
     need((run.reply.match(/\?/g) ?? []).length <= 2, 'asked too many questions');

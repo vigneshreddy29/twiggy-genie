@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { allergensIn, isYes } from '../src/agent.ts';
+import { allergensIn, isYes, wantsToOrder } from '../src/agent.ts';
 import { createApp } from '../src/app.ts';
 import { openDb, type Db } from '../src/db.ts';
 import { modelFromEnv, type Message, type Model } from '../src/llm.ts';
@@ -150,7 +150,7 @@ test('an AI that never stops is stopped', async () => {
   assert.equal(r.events.filter((e) => e.type === 'tool').length, 8);
 });
 
-test('streaming: split pieces are joined, the signature is kept, and the backup takes over', async () => {
+test('streaming: split pieces are joined, the signature is kept, and the backup takes over', async (t) => {
   let seen: any;
   const provider = createServer((req, res) => {
     let body = '';
@@ -161,10 +161,12 @@ test('streaming: split pieces are joined, the signature is kept, and the backup 
       const call = (part: object) => send({ choices: [{ delta: { tool_calls: [{ index: 0, ...part }] } }] });
       call({ id: 'a', function: { name: 'view_cart', arguments: '{"x"' }, extra_content: { google: { thought_signature: 'sig' } } });
       call({ function: { arguments: ':1}' } });
+      send({ choices: [{ delta: {}, finish_reason: 'stop' }] });
       send({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } });
       res.end('data: [DONE]\n\n');
     });
   }).listen(0);
+  t.after(() => { provider.closeAllConnections(); provider.close(); });
   await new Promise((ready) => provider.once('listening', ready));
   const url = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
   const model = modelFromEnv({ LLM_BASE_URL: url, LLM_API_KEY: 'k', LLM_MODEL: 'first', LLM_BACKUP_BASE_URL: url, LLM_BACKUP_API_KEY: 'k', LLM_BACKUP_MODEL: 'second' })!;
@@ -172,5 +174,37 @@ test('streaming: split pieces are joined, the signature is kept, and the backup 
   assert.deepEqual([reply.model, reply.inputTokens, reply.outputTokens], ['second', 7, 3]);
   assert.deepEqual(reply.toolCalls, [{ id: 'a', type: 'function', function: { name: 'view_cart', arguments: '{"x":1}' }, extra_content: { google: { thought_signature: 'sig' } } }]);
   assert.equal(modelFromEnv({}), undefined);
-  provider.closeAllConnections(); provider.close();
+});
+
+test('a cuisine the user never mentioned cannot hide the dishes they can have', async () => {
+  const p = await person({ diet: 'jain', city: 'Mumbai' });
+  await p.say('get me a light lunch', [['search_restaurants', { cuisine: 'North Indian', max_spice: 1, query: 'lunch' }]], 'Here you go.');
+  assert.ok(JSON.parse(lastMessages.at(-1)!.content).restaurants?.length > 0);
+});
+test('a cuisine the user did ask for is kept, now or later in the conversation', async () => {
+  const p = await person({ diet: 'veg', allergens: ['soy'], city: 'Mumbai' });
+  for (const message of ['chinese food please', 'anything mild?']) {
+    const { events } = await p.say(message, [['search_restaurants', { cuisine: 'Chinese' }]], 'Would you like Idli Sambar for ₹200?');
+    assert.deepEqual(events.filter((e) => e.type === 'tool').map((e) => e.args), [{ cuisine: 'Chinese' }]);
+  }
+});
+test('when nothing is found and the AI names no dish, code adds real ones from the server', async () => {
+  const p = await person({ diet: 'veg', city: 'Pune' });
+  const search: Step = [['search_restaurants', { query: 'paneer biryani' }]];
+  assert.match((await p.say('order 10 paneer biryanis', search, 'No open restaurant in Pune serves')).text, /serves\nYou could try .*Paneer.* for ₹\d+ from /);
+  const good = 'There is none. Would you like Kadai Paneer (Special) for ₹228?';
+  assert.equal((await p.say('order 10 paneer biryanis', search, good)).text, good);
+});
+test('code tells a request to order from browsing and from questions about an order', async () => {
+  for (const m of ['order one masala dosa', 'Please order a thali', 'get me a light jain lunch', "I'll have the idli", 'can you get me some biryani', 'mujhe dosa mangwa do'])
+    assert.equal(wantsToOrder(m), true, m);
+  for (const m of ['where is my order?', 'cancel my order', "don't order yet", 'show me desserts', 'what can I order?', 'something nice', 'in order to eat healthy, what is there?'])
+    assert.equal(wantsToOrder(m), false, m);
+  const p = await person();
+  await p.say('get me an idli', 'ok');
+  assert.match((lastMessages[0] as { content: string }).content, /"user_asked_to_order":true/);
+});
+test('a dead end still ends with one real dish', async () => {
+  const p = await person({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' });
+  assert.match((await p.say('a dessert under 150', [['search_restaurants', { cuisine: 'Desserts', max_price: 150 }]], 'I found none.')).text, /cheapest .* ₹\d+ .*above/);
 });

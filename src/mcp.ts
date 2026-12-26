@@ -88,7 +88,7 @@ export function buildMcpServer(db: Db, user: User, kind: TokenKind): McpServer {
 
   server.registerTool('search_restaurants', {
     title: 'Search restaurants',
-    description: 'Find open restaurants in the user\'s city with dishes that match their diet and allergies. Allergies passed here are remembered until the user removes them in the app. If nothing is found, "blocked", "closed_restaurants" and "not_on_any_menu" say why, and "closest" gives the smallest change that would work: offer it, do not apply it silently.',
+    description: 'Find open restaurants in the user\'s city with dishes that match their diet and allergies. Allergies passed here are remembered until the user removes them in the app. If nothing is found, "explanation" says why, "closest" gives the smallest change that would work and "alternatives" lists real dishes: offer them, never choose one silently.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: searchInput,
     outputSchema: z.object({
@@ -99,7 +99,12 @@ export function buildMcpServer(db: Db, user: User, kind: TokenKind): McpServer {
       })),
       blocked: z.object({ ALLERGEN_BLOCKED: z.number(), ALLERGEN_UNVERIFIABLE: z.number(), DIET_BLOCKED: z.number(), example: z.string().optional() }),
       closed_restaurants: z.array(z.string()),
+      explanation: z.string().describe('Why nothing was found. Empty when something was'),
       closest: z.array(z.object({ change: z.string(), from: z.string(), to: z.string() })),
+      alternatives: z.array(timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() }))
+        .describe('Real dishes to offer when nothing matched. They are not what the user asked for, so say that and ask first'),
+      cheapest: timedDish.extend({ restaurant_id: z.string(), restaurant_name: z.string() }).nullable()
+        .describe('Only when nothing at all fits the price: the cheapest dish this user can have. It is above their limit, so say that and ask first'),
       similar_restaurants: z.array(z.string()).describe('Shown when nothing matched. These are different restaurants, so ask before using one'),
       spelling: z.record(z.string(), z.string()), not_on_any_menu: z.array(z.string()), cuisines_in_city: z.array(z.string()),
     }),

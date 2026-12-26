@@ -5,22 +5,38 @@ export type Message =
   | { role: 'assistant'; content: string; tool_calls?: ToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 export interface ToolSpec { type: 'function'; function: { name: string; description: string; parameters: unknown } }
-export interface Reply { text: string; toolCalls: ToolCall[]; inputTokens: number; outputTokens: number; model: string }
+export interface Reply { text: string; toolCalls: ToolCall[]; inputTokens: number; outputTokens: number; model: string; /** The provider stopped before finishing the answer. */ cutOff?: boolean }
 export type Model = (messages: Message[], tools: ToolSpec[], onText: (piece: string) => void) => Promise<Reply>;
 
+/** `waitSeconds` is set when the provider says how soon its per-minute limit frees up. */
+class ModelError extends Error {
+  waitSeconds: number;
+  constructor(message: string, waitSeconds: number) { super(message); this.waitSeconds = waitSeconds; }
+}
+/** How long a user waits in total for a per-minute limit before seeing an honest error. */
+const PATIENCE_MS = 25_000;
+
 interface Provider { baseUrl: string; key: string; model: string }
+/** A model that has not started answering by then is treated as down, so the backup can take over. */
+const FIRST_WORD_MS = 12_000;
 const TIMEOUT_MS = 30_000;
 
-async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onText: (piece: string) => void): Promise<Reply> {
+async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onText: (piece: string) => void, firstWordMs: number): Promise<Reply> {
+  const quiet = new AbortController();
+  const timer = setTimeout(() => quiet.abort(new Error(`${p.model} did not start answering in time`)), firstWordMs);
   const res = await fetch(`${p.baseUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
-    body: JSON.stringify({ model: p.model, messages, tools, stream: true, stream_options: { include_usage: true } }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!res.ok || !res.body) throw new Error(`${p.model} answered ${res.status}`);
+    body: JSON.stringify({ model: p.model, messages, tools, stream: true, stream_options: { include_usage: true }, max_tokens: 2000 }),
+    signal: AbortSignal.any([quiet.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+  }).finally(() => clearTimeout(timer));
+  if (!res.ok || !res.body) {
+    const wait = res.status === 429 ? Number(/retry in ([\d.]+)s/.exec(await res.text())?.[1] ?? NaN) : NaN;
+    throw new ModelError(`${p.model} answered ${res.status}`, wait);
+  }
 
   const reply: Reply = { text: '', toolCalls: [], inputTokens: 0, outputTokens: 0, model: p.model };
+  let finish = '';
   const read = (line: string) => {
     if (!line.startsWith('data:')) return;
     const data = line.slice(5).trim();
@@ -28,8 +44,10 @@ async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onTex
     const chunk = JSON.parse(data);
     if (chunk.usage) {
       reply.inputTokens = chunk.usage.prompt_tokens ?? 0;
-      reply.outputTokens = chunk.usage.completion_tokens ?? 0;
+      // Gemini bills hidden thinking as output but leaves it out of completion_tokens, so take it from the total.
+      reply.outputTokens = Math.max(chunk.usage.completion_tokens ?? 0, (chunk.usage.total_tokens ?? 0) - reply.inputTokens);
     }
+    finish = chunk.choices?.[0]?.finish_reason ?? finish;
     const delta = chunk.choices?.[0]?.delta;
     if (delta?.content) { reply.text += delta.content; onText(delta.content); }
     for (const part of delta?.tool_calls ?? []) {
@@ -51,30 +69,42 @@ async function stream(p: Provider, messages: Message[], tools: ToolSpec[], onTex
     lines.forEach(read);
   }
   read(buffer);
+  if (!finish || finish === 'length') {
+    // Nothing is on screen yet, so the backup can still answer. A half-received tool call must never run.
+    if (!reply.text) throw new ModelError(`${p.model} stopped before finishing`, NaN);
+    return { ...reply, toolCalls: [], cutOff: true };
+  }
   reply.toolCalls = reply.toolCalls.filter(Boolean);
   reply.toolCalls.forEach((c, i) => { c.id ||= `call_${Date.now()}_${i}`; });
   return reply;
 }
 
 /** Reads LLM_* and LLM_BACKUP_*. The backup shares the main address and key unless it has its own. Undefined when no key is set. */
-export function modelFromEnv(env = process.env): Model | undefined {
+export function modelFromEnv(env = process.env, firstWordMs = FIRST_WORD_MS): Model | undefined {
   const providers = ['LLM', 'LLM_BACKUP'].flatMap((name): Provider[] => {
     const [baseUrl, key, model] = [env[`${name}_BASE_URL`] || env.LLM_BASE_URL, env[`${name}_API_KEY`] || env.LLM_API_KEY, env[`${name}_MODEL`]];
     return baseUrl && key && model ? [{ baseUrl, key, model }] : [];
   });
   if (!providers.length) return undefined;
   return async (messages, tools, onText) => {
-    let last: unknown;
-    for (const provider of providers) {
-      let started = false;
-      try {
-        return await stream(provider, messages, tools, (piece) => { started = true; onText(piece); });
-      } catch (error) {
-        console.error('model call failed:', error instanceof Error ? error.message : error);
-        last = error;
-        if (started) break; // Half an answer is already on screen; a second model would repeat it.
+    const giveUpAt = Date.now() + PATIENCE_MS;
+    for (;;) {
+      let last: unknown;
+      let freeAt = Infinity;
+      for (const provider of providers) {
+        let started = false;
+        try {
+          return await stream(provider, messages, tools, (piece) => { started = true; onText(piece); }, firstWordMs);
+        } catch (error) {
+          console.error('model call failed:', error instanceof Error ? error.message : 'unknown');
+          if (started) throw error; // Half an answer is already on screen; a second model would repeat it.
+          last = error;
+          if (error instanceof ModelError && error.waitSeconds >= 0) freeAt = Math.min(freeAt, Date.now() + error.waitSeconds * 1000 + 300);
+        }
       }
+      // Every model refused. If one says it is free again soon, wait for it, but never past the user's patience.
+      if (freeAt > giveUpAt) throw last;
+      await new Promise((done) => setTimeout(done, Math.max(0, freeAt - Date.now())));
     }
-    throw last;
   };
 }

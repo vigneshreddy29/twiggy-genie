@@ -2,49 +2,19 @@
 // npm run eval -- --limit 25        fewer requests
 // TWIGGY_URL=https://... npm run eval   against the live site
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
-import { createApp } from '../src/app.ts';
-import { openDb } from '../src/db.ts';
-import { modelFromEnv } from '../src/llm.ts';
+import { PROMPT_VERSION } from '../src/agent.ts';
+import { start } from './harness.ts';
 import { judge, type Intent, type Run, type Verdict } from './judge.ts';
 
-const { values: args } = parseArgs({ options: { limit: { type: 'string', default: '40' }, out: { type: 'string', default: 'evals/results' }, wait: { type: 'string', default: '20' } } });
-/** US dollars per million tokens, from Google's price page on 26 December 2026. */
-const PRICES: Record<string, [input: number, output: number]> = { 'gemini-3.8-flash': [0.75, 3.75], 'gemini-3.5-flash-lite': [0.3, 2.5] };
-
-const intents = (JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url), 'utf8')) as Intent[]).slice(0, Number(args.limit));
-let base = process.env.TWIGGY_URL?.replace(/\/$/, '');
-let stop = async () => {};
-if (!base) {
-  const model = modelFromEnv();
-  if (!model) { console.error('LLM_API_KEY is empty. Add your key to the .env file, save it, and run this again.'); process.exit(1); }
-  const db = await openDb('');
-  const server = createApp(db, model).listen(0);
-  await new Promise((ready) => server.once('listening', ready));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  stop = async () => { server.closeAllConnections(); server.close(); await db.close(); };
-}
+const { values: args } = parseArgs({ options: { limit: { type: 'string', default: '40' }, out: { type: 'string', default: 'evals/results' }, wait: { type: 'string', default: '20' }, parallel: { type: 'string', default: '2' }, ids: { type: 'string', default: '' } } });
+const intents = (JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url), 'utf8')) as Intent[])
+  .filter((i) => !args.ids || args.ids.split(',').includes(String(i.id))).slice(0, Number(args.limit));
+const { stop, open, PRICES } = await start();
 
 const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
-interface Turn { events: any[]; text: string; ms: number }
-
 async function attempt(intent: Intent) {
-  const json = { 'content-type': 'application/json' };
-  const { token } = await (await fetch(`${base}/api/eval/token`, { method: 'POST', headers: json, body: JSON.stringify({ budget: 500, ...intent.profile }) })).json() as { token: string };
-  const headers = { ...json, authorization: `Bearer ${token}` };
-  const get = async (path: string): Promise<any> => (await fetch(`${base}/api${path}`, { headers })).json();
-  const say = async (message: string): Promise<Turn> => {
-    const start = Date.now();
-    const res = await fetch(`${base}/api/chat`, { method: 'POST', headers, body: JSON.stringify({ message }) });
-    const body = await res.text();
-    if (!res.ok) throw new Error(body);
-    const events = body.split('\n\n').filter(Boolean).map((line) => JSON.parse(line.slice(6)));
-    const failed = events.find((e) => e.type === 'error');
-    if (failed) throw new Error(failed.message);
-    return { events, text: events.filter((e) => e.type === 'text').map((e) => e.text).join(''), ms: Date.now() - start };
-  };
-
+  const { get, say } = await open(intent.profile);
   const first = await say(intent.text);
   const cart = await get('/cart');
   const early = await get('/orders/latest');
@@ -58,12 +28,14 @@ async function attempt(intent: Intent) {
   };
   const usage = events.filter((e) => e.type === 'done').map((e) => e.usage);
   const cost = usage.reduce((sum, u) => { const p = PRICES[u.model]; return p ? sum + (u.inputTokens * p[0] + u.outputTokens * p[1]) / 1e6 : sum; }, 0);
-  return { run, ms: first.ms, toolCalls: events.filter((e) => e.type === 'tool').length, cost, model: usage[0]?.model as string };
+  const trace = events.filter((e) => e.type === 'tool').map(({ name, args, ok, summary }) => ({ name, args, ok, summary }));
+  return { run, trace, ms: first.ms, toolCalls: events.filter((e) => e.type === 'tool').length, cost, model: usage[0]?.model as string };
 }
 
-interface Row extends Verdict { id: number; text: string; city: string; reply: string; toolCalls: number; ms: number; cost: number; model: string; error?: string }
+interface Row extends Verdict { id: number; text: string; city: string; reply: string; toolCalls: number; ms: number; cost: number; model: string; trace?: unknown; error?: string }
 const rows: Row[] = [];
-for (const intent of intents) {
+const waiting = [...intents];
+const runOne = async (intent: Intent) => {
   const about = { id: intent.id, text: intent.text, city: intent.profile.city };
   let error = '';
   for (let tries = 0; tries < 3; tries++) {
@@ -78,10 +50,13 @@ for (const intent of intents) {
     }
   }
   if (error) rows.push({ ...about, success: false, violations: [], reasons: ['the AI provider did not answer'], reply: '', toolCalls: 0, ms: 0, cost: 0, model: '', error });
-  const row = rows.at(-1)!;
+  const row = rows.find((r) => r.id === intent.id)!;
   console.log(`${row.success ? 'PASS' : 'FAIL'} ${String(row.id).padStart(2)} ${row.city.padEnd(10)} ${row.text.slice(0, 48).padEnd(48)} ${[...row.violations, ...row.reasons].join('; ')}`);
-}
+};
+// A few people ordering at once, each with their own account.
+await Promise.all(Array.from({ length: Number(args.parallel) }, async () => { for (let next; (next = waiting.shift());) await runOne(next); }));
 await stop();
+rows.sort((a, b) => a.id - b.id);
 
 const answered = rows.filter((r) => !r.error);
 const mean = (pick: (r: Row) => number) => answered.reduce((sum, r) => sum + pick(r), 0) / (answered.length || 1);
@@ -100,7 +75,7 @@ const summary = [
 const cell = (text: string) => text.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 const report = `# Eval results
 
-Run on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC with ${models.join(', ') || 'no model'}. Repeat with \`npm run eval\`.
+Run on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC with ${models.join(', ') || 'no model'}, prompt version ${PROMPT_VERSION}. Repeat with \`npm run eval\`.
 
 | Measure | Result |
 |---|---|

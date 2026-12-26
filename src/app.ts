@@ -1,9 +1,10 @@
 import { requireBearerAuth } from '@modelcontextprotocol/express';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@modelcontextprotocol/server';
+import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as z from 'zod/v4';
-import { connectTools, newChat, runTurn, type AgentEvent, type ChatState } from './agent.ts';
+import { connectTools, newChat, PROMPT_VERSION, runTurn, type AgentEvent, type ChatState } from './agent.ts';
 import { changeCart, clearCart, readCart } from './cart.ts';
 import { listConstraints, readLimits, removeConstraint, searchFor, type Source } from './constraints.ts';
 import type { Db } from './db.ts';
@@ -153,7 +154,14 @@ export function createApp(db: Db, model?: Model) {
     // Genie is an ordinary MCP client with its own short-lived token. It gets no shortcut around the rules.
     let token: string | undefined;
     let tools: Awaited<ReturnType<typeof connectTools>> | undefined;
-    const send = (event: AgentEvent | { type: 'error'; message: string }) => { res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const start = Date.now();
+    // One line per turn for diagnosis. It holds no message text, address, allergy, token or user id.
+    const log: Record<string, unknown> = { event: 'chat', id: randomUUID(), prompt: PROMPT_VERSION, tools: [] as string[] };
+    const send = (event: AgentEvent | { type: 'error'; message: string }) => {
+      if (event.type === 'tool') (log.tools as string[]).push(event.ok ? event.name : `${event.name}:refused`);
+      if (event.type === 'done') Object.assign(log, event.usage);
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
     try {
       const state = await readChat(user.id);
       const confirming = state.pending?.confirmation_id;
@@ -163,7 +171,7 @@ export function createApp(db: Db, model?: Model) {
       try {
         await runTurn(state, message, tools, model, send);
       } catch (error) {
-        console.error('chat failed:', error);
+        log.error = error instanceof Error ? error.message : 'unknown';
         // The order may have been saved even though the answer was lost, so look before saying anything about it.
         const placed = confirming ? await orderFrom(db, user, confirming) : undefined;
         if (placed) send({ type: 'order', order: placed });
@@ -175,6 +183,7 @@ export function createApp(db: Db, model?: Model) {
         [user.id, JSON.stringify(state)]);
       res.end();
     } finally {
+      console.log(JSON.stringify({ ...log, ms: Date.now() - start }));
       talking.delete(user.id);
       await tools?.close().catch(() => {});
       if (token) await revokeToken(db, token);
