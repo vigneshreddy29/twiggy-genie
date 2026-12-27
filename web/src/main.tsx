@@ -1,8 +1,8 @@
 import { lazy, StrictMode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { type ApiError, api, rupees, savedChat } from './api.ts';
-import { Chat, type Line, restored } from './Chat.tsx';
-import { Checkout, STAGE_WORDS, Ticket, Tracking, useReceipt } from './Order.tsx';
+import { Chat, type Line, orderNews, restored } from './Chat.tsx';
+import { Checkout, Ticket, Tracking, useReceipt } from './Order.tsx';
 import { Group, Join } from './Group.tsx';
 import { keepCity, Locator } from './Location.tsx';
 import { Account, Menu, Receipts, Welcome } from './Pages.tsx';
@@ -36,8 +36,8 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   const notice = useCallback((order: any) => {
     const known = last.current?.id === order?.order_id ? last.current?.steps : undefined;
     // The same news can come twice, by push and by a refresh. Only steps not told yet are added, in the order they happened.
-    const news: Line[] = order && known !== undefined ? order.history.slice(known).map((h: any) => ({ who: 'news', text: `Order ${order.order_id} from ${order.restaurant_name}: ${STAGE_WORDS[h.status]!.toLowerCase()}.` })) : [];
-    if (news.length) setLines((l) => (l.length ? [...l, ...news] : l));
+    const news: Line[] = order && known !== undefined ? order.history.slice(known).map((h: any) => orderNews({ ...order, status: h.status })) : [];
+    if (news.length) setLines((l) => (l.length ? [...l, ...news.filter((n) => !l.some((x) => x.news === n.news))] : l));
     last.current = order && { id: order.order_id, steps: Math.max(known ?? 0, order.history.length) };
   }, []);
   const refresh = useCallback(async () => {
@@ -50,14 +50,14 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   }, [latest, notice, onOut, reload]);
   useEffect(() => {
     void refresh();
-    const show = (c: any, open: Line[] = []) => setLines(() => [...c.history.map(restored), ...open]);
+    const show = (c: any, open: Line[] = []) => setLines(() => [...restored(open.length ? { ...c, offers_open: false } : c), ...open]);
     api('GET', '/chat').then(async (c) => {
       // On a slow connection the person may already have asked something. Then only put the earlier chat above it.
       if (shown.current.length) {
         const asked = shown.current.find((l) => l.who === 'you')?.text;
         const saved = c.history.findLastIndex((h: any) => h.role === 'user' && h.content === asked);
         const earlier = c.answering || saved < 0 ? c.history : c.history.slice(0, saved);
-        setLines((l) => [...earlier.map(restored), ...l]);
+        setLines((l) => [...restored({ ...c, history: earlier, offers_open: false }).filter((x) => !x.news || !l.some((y) => y.news === x.news)), ...l]);
         return;
       }
       // The page was reloaded in the middle of an answer: show the open question, then the answer once it is saved.
@@ -109,7 +109,7 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
     <main>
       {view === 'menu' ? <Menu refresh={refresh} version={version} active={active} /> : view === 'group' ? <Group refresh={refresh} onReady={open} /> : view === 'receipts' ? <Receipts version={version} />
         : view === 'account' ? <Account user={user} choices={choices} onSaved={async () => { await reload(); await refresh(); }} onLogout={() => { api('POST', '/logout').then(() => onOut(), (e) => setError(asError(e))); }} />
-          : view === 'review' ? (preview ? <Checkout cart={data?.cart} onCart={() => go('cart')} preview={preview} status={status} active={active} refresh={refresh} onAgain={review} onPlaced={() => { setPreview(null); setWaiting(false); }} onBack={() => go('chat')} onProfile={() => go('account')} />
+          : view === 'review' ? (preview ? <Checkout cart={data?.cart} onCart={() => go('cart')} preview={preview} status={status} active={active} refresh={refresh} onAgain={review} onPlaced={(order) => { setData((d) => d && { ...d, order }); setPreview(null); setWaiting(false); }} onBack={() => go('chat')} onProfile={() => go('account')} />
             : data?.order ? <Tracking full order={data.order} refresh={refresh} /> : <section className="page narrow"><h1>Nothing to review</h1><p>Your cart has no preview yet.</p><button type="button" className="primary" onClick={() => go('chat')}>Ask Genie</button></section>)
             : <Chat name={user.email ? user.name : ''} city={user.city} active={active} lines={lines} setLines={setLines} waiting={waiting} setWaiting={setWaiting} busy={busy} setBusy={setBusy} version={version} refresh={refresh} onPreview={setPreview} onReview={preview ? () => go('review') : undefined} />}
       {!withTicket && <Problem error={error} retry={() => void refresh()} />}

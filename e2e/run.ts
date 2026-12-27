@@ -52,6 +52,7 @@ const scripted: Model = async (messages, tools, onText) => {
     await new Promise((r) => setTimeout(r, 7000));
     return reply('The slow answer is complete.');
   }
+  if (/tiny/i.test(asked)) return last.role === 'user' ? reply('', ['search_restaurants', { query: 'idli sambar', max_price: 60, max_eta_minutes: 60 }]) : reply('Nothing costs that little.');
   if (last.role === 'user') return /spicy/i.test(asked) ? reply('', ['search_restaurants', { min_spice: 3 }]) : reply('', ['search_restaurants', { query: 'idli sambar' }]);
   if (/spicy/i.test(asked)) return reply('Here are some spicy dishes.');
   const best = JSON.parse(String(last.content)).best_match?.dish_id;
@@ -158,6 +159,7 @@ const SCRIPTS: Record<string, (output: string) => Promise<void>> = {
   'refusal-path': refusals,
   'genie-consent': (out) => oneOrder(out, 'user_reply_in_genie', null),
   'usual-and-tracking': (out) => oneOrder(out, 'user_reply_in_genie', null),
+  'reload-and-limits': (out) => oneOrder(out, 'user_button_in_app', 'peanut'),
   'group-order': async (out) => {
     await oneOrder(out, 'user_button_in_app', null);
     const [group] = await db.query<any>('SELECT o.assignments, m.allergens, m.picks FROM orders o, group_members m WHERE NOT m.is_host');

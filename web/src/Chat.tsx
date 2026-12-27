@@ -2,11 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, savedChat, talk } from './api.ts';
 import { asError, Dish, Photo, Problem } from './parts.tsx';
 import { type Asked, Evidence, merged, Reading, Recovery, Rule } from './Rules.tsx';
+import { STAGE_WORDS } from './Order.tsx';
 import { Usual } from './Usual.tsx';
 
-export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; doing?: string; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean }
-/** A line of the saved chat. The steps and pictures of an answer are not saved. */
-export const restored = (h: { role: string; content: string }): Line => ({ who: h.role === 'user' ? 'you' : 'genie', text: h.content });
+export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; doing?: string; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean; /** Which step of which order a news line tells. */ news?: string; /** An old answer whose ways out no longer apply. */ closed?: boolean }
+export const orderNews = (n: { order_id: string; restaurant_name: string; status: string }): Line => ({ who: 'news', news: `${n.order_id}:${n.status}`, text: `Order ${n.order_id} from ${n.restaurant_name}: ${STAGE_WORDS[n.status]!.toLowerCase()}.` });
+/** One saved message, with what the screen showed under it. It shows the past; it cannot approve or relax anything by itself. */
+const savedLine = (h: any, open: boolean): Line => {
+  if (h.role === 'user') return { who: 'you', text: h.content };
+  const { tools, options, search, fallback, ordered, active } = h.view ?? {};
+  return { who: 'genie', text: h.content, tools, options, search, fallback, ordered, active, closed: !open };
+};
+/** The saved chat as lines, with the news about orders between the messages where it belongs. */
+export function restored(c: { history: any[]; news?: any[]; offers_open?: boolean }): Line[] {
+  const lines = c.history.map((h, i) => ({ at: h.at ?? '', line: savedLine(h, Boolean(c.offers_open) && i === c.history.length - 1) }));
+  for (const n of c.news ?? []) lines.splice(lines.findLastIndex((l) => l.at <= n.at) + 1, 0, { at: n.at, line: orderNews(n) });
+  return lines.map((l) => l.line);
+}
 const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', get_menu: 'Read a menu', add_to_cart: 'Changed the cart', view_cart: 'Looked at the cart', preview_order: 'Prepared a preview', place_order: 'Placed the order', track_order: 'Checked the order', cancel_order: 'Cancelled the order' };
 const DOING: Record<string, string> = { search_restaurants: 'Searching dishes', get_menu: 'Reading a menu', add_to_cart: 'Changing the cart', view_cart: 'Looking at the cart', preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order' };
 /** Each city serves different food, so only suggest what an open restaurant there really has. */
@@ -51,7 +63,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, vers
       // The server finishes and saves the answer without us, so fetch it. The message is never sent twice.
       if (failed.code === 'ANSWER_CUT') try {
         const chat = await savedChat();
-        if (chat.turns >= failed.details.turn) { failed = null; onPreview(null); change((l) => ({ ...l, text: chat.history.at(-1).content })); setWaiting(chat.waiting_for_yes); }
+        if (chat.turns >= failed.details.turn) { failed = null; onPreview(null); change(() => savedLine(chat.history.at(-1), chat.offers_open)); setWaiting(chat.waiting_for_yes); }
       } catch { /* the message above says what to do */ }
     }
     change((l) => ({ ...l, doing: undefined }));
@@ -91,7 +103,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, vers
         {l.fallback && <p className="fallback">Answered without AI</p>}
         {l.text && <p className="said">{l.text.trim()}</p>}
         {busy && l.who === 'genie' && i === lastGenie && (l.doing || !l.text) && <p className="said thinking">{l.doing ? DOING[l.doing] ?? 'Working' : l.tools?.length ? 'Writing the answer' : 'Reading your request'}</p>}
-        {l.search && l.search.found.total === 0 ? <Recovery found={l.search.found} asked={l.search.asked} active={rules} refresh={refresh} />
+        {l.search && l.search.found.total === 0 ? <Recovery found={l.search.found} asked={l.search.asked} active={rules} refresh={refresh} closed={l.closed} />
           : l.options && <ul className="dishes">{l.options.dishes.map((d, n) => <Dish key={d.dish_id} dish={d} refresh={refresh} first={n === 0}><Evidence dish={d} asked={l.search?.asked ?? []} active={rules} why={n === 0 ? l.options!.why_first : undefined} /></Dish>)}</ul>}
         {l.tools && l.tools.length > 0 && <details className="trace"><summary>{l.tools.length === 1 ? '1 step' : `${l.tools.length} steps`} Genie took</summary><ol>{l.tools.map((t, n) => <li key={n}><b>{TOOL[t.name] ?? t.name}</b>{t.ok ? '' : <span className="reason">, refused</span>}. {t.summary} <code>{t.name}</code> <span className="muted">{t.ms} ms</span></li>)}</ol></details>}
       </div>; })}

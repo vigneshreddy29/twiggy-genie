@@ -122,6 +122,17 @@ export async function endOrderLimits(sql: Sql, userId: string): Promise<void> {
   if (ended.length) await nextVersion(sql, userId);
 }
 
+/** The person said that a spending or time limit no longer applies. Allergies and diet cannot be ended this way. */
+export async function endLimits(db: Db, user: User, types: ('max_total' | 'max_eta_minutes')[]): Promise<void> {
+  if (types.length) await db.tx(async (sql) => {
+    await sql.query('SELECT 1 FROM carts WHERE user_id=$1 FOR UPDATE', [user.id]);
+    let ended = 0;
+    for (const type of types)
+      ended += (await sql.query(`UPDATE constraints SET state='removed', ended_at=now() WHERE user_id=$1 AND type=$2 AND state='active' RETURNING id`, [user.id, type])).length;
+    if (ended) await nextVersion(sql, user.id);
+  });
+}
+
 /** Only called for a person acting on their own screen, never for an assistant. */
 export async function removeConstraint(db: Db, user: User, id: string): Promise<void> {
   await db.tx(async (sql) => {
@@ -152,5 +163,10 @@ export async function listConstraints(sql: Sql, user: User) {
 export async function searchFor(db: Db, user: User, filters: Filters & { diet?: string }, source: Source) {
   const limits = await recordConstraints(db, user, { avoid_allergens: filters.avoid_allergens, diet: filters.diet }, source);
   const preferences = source === 'assistant' ? undefined : await recordPreferences(db, user, preferencesIn(filters), source);
-  return searchRestaurants(user, { ...filters, avoid_allergens: [...limits.avoid_allergens, ...(filters.avoid_allergens ?? [])] }, limits.diet, preferences);
+  // A dish above the order's total, or slower than its time, could not be added, so it is not suggested either.
+  const within = (asked: number | undefined, limit: number | null) => (limit === null ? asked : Math.min(asked ?? Infinity, limit));
+  const held = source === 'assistant' ? {} : {
+    max_price: within(filters.max_price ?? understand(filters.query ?? '').maxPrice, limits.max_total), max_eta_minutes: within(filters.max_eta_minutes, limits.max_eta_minutes),
+  };
+  return searchRestaurants(user, { ...filters, ...held, avoid_allergens: [...limits.avoid_allergens, ...(filters.avoid_allergens ?? [])] }, limits.diet, preferences);
 }

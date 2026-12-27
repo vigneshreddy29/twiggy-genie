@@ -1,5 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHash } from 'node:crypto';
+import { namedDishes } from './cards.ts';
+import { limitChanges, limitsSaid, mayPass, type LimitType } from './limits.ts';
 import type { Message, Model, ToolSpec } from './llm.ts';
 import { understand } from './query.ts';
 import { normaliseAllergens, type Diet } from './safety.ts';
@@ -23,9 +25,16 @@ export type AgentEvent =
 /** `models` counts the calls each model answered, so it is always visible when the backup stepped in. */
 export interface Usage { inputTokens: number; outputTokens: number; toolCalls: number; model: string; models: Record<string, number> }
 
+/** What the screen showed with one answer, kept so that a reload can show it again. Never sent to the AI. */
+export interface View {
+  tools: { name: string; ok: boolean; summary: string; ms: number }[];
+  options?: Extract<AgentEvent, { type: 'options' }>; search?: Extract<AgentEvent, { type: 'search' }>; fallback?: true; ordered?: true;
+  /** Added by the caller: the rules at that moment, and a mark that changes when the rules, the profile or the city do. */
+  active?: { id: string; type: string; value: string }[]; rules_mark?: string;
+}
 interface SeenDish { dish_id: string; name: string; price: number; spice_level: number; restaurant: string }
 export interface ChatState {
-  history: { role: 'user' | 'assistant'; content: string }[];
+  history: { role: 'user' | 'assistant'; content: string; /** When it was said. Missing in chats saved by an older version. */ at?: string; view?: View }[];
   /** The preview on screen, waiting for a yes. `second` means the user is being asked again above ₹2,000. */
   pending: { confirmation_id: string; second: boolean } | null;
   seen: SeenDish[];
@@ -187,19 +196,21 @@ export async function connectTools(mcpUrl: string, token: string) {
   };
   return { specs, call, close: () => client.close() };
 }
-/** "within 30 minutes", "in 30 mins", "30 minute mein", "30 minute ke andar". */
-const MINUTES = /\b(?:in|within|under|less than)\s+(\d{2,3})\s*min(?:ute)?s?\b|\b(\d{2,3})\s*min(?:ute)?s?\s+(?:mein|me|ke andar|se kam)\b/i;
-/** The money and time limits in the user's own words. */
-function limitsIn(message: string): { max_total?: number; max_eta_minutes?: number } {
-  const text = message.replace(/(\d),(\d{3})\b/g, '$1$2');
-  const [rupees, minutes] = [understand(text).maxPrice, MINUTES.exec(text)];
-  return { ...(rupees && { max_total: rupees }), ...(minutes && { max_eta_minutes: Number(minutes[1] ?? minutes[2]) }) };
-}
 
 export type Tools = Awaited<ReturnType<typeof connectTools>>;
 
 /** Handles one user message. Changes `state`; the caller saves it. */
-export async function runTurn(state: ChatState, message: string, tools: Tools, model: Model, emit: (e: AgentEvent) => void, city?: string, usual: { dish_id: string; name: string; price: number; restaurant_name: string; times: number }[] = []): Promise<void> {
+export async function runTurn(state: ChatState, message: string, tools: Tools, model: Model, emit: (e: AgentEvent) => void, city?: string, usual: { dish_id: string; name: string; price: number; restaurant_name: string; times: number }[] = [], lastOrderAt = ''): Promise<void> {
+  const view: View = { tools: [] };
+  const tell = emit;
+  emit = (e) => {
+    if (e.type === 'tool') view.tools.push({ name: e.name, ok: e.ok, summary: e.summary, ms: e.ms });
+    else if (e.type === 'options') view.options = e;
+    else if (e.type === 'search') view.search = e;
+    else if (e.type === 'fallback') view.fallback = true;
+    else if (e.type === 'order') view.ordered = true;
+    tell(e);
+  };
   const usage: Usage = { inputTokens: 0, outputTokens: 0, toolCalls: 0, model: '', models: {} };
   const began = Date.now();
   let said = '';
@@ -208,30 +219,38 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     const start = Date.now();
     emit({ type: 'tool_start', name });
     const result = await tools.call(name, args);
-    if (name === 'search_restaurants' && result.ok && args.limit !== 1) shown = {
+    if (name === 'search_restaurants' && result.ok && args.limit !== 1) searches.push(shown = {
       dishes: result.data.total ? result.data.restaurants.flatMap((r: any) => r.dishes.map((d: any) => ({ ...d, restaurant_id: r.restaurant_id, restaurant_name: r.name }))) : result.data.alternatives,
       why: result.data.ranking.why_first, first: result.data.ranking.first_dish_id,
-    };
+    });
     if (name === 'search_restaurants' && result.ok && args.limit !== 1) {
       const { total, explanation, reasons, closest, alternatives, cheapest, blocked } = result.data;
-      emit({ type: 'search', asked: readAs(args), found: { total, explanation, reasons, closest, alternatives, cheapest, blocked } });
+      shown!.event = { type: 'search', asked: readAs(args), found: { total, explanation, reasons, closest, alternatives, cheapest, blocked } };
+      emit(shown!.event);
     }
     if (name === 'add_to_cart' && result.ok) shown = undefined;
     usage.toolCalls++;
     emit({ type: 'tool', name, args, ok: result.ok, summary: summarise(name, result.ok, result.data), ms: Date.now() - start });
     return result;
   };
-  let shown: { dishes: any[]; why: string[]; first: string | null } | undefined;
+  interface Shown { dishes: any[]; why: string[]; first: string | null; event?: AgentEvent }
+  let shown: Shown | undefined;
+  const searches: Shown[] = [];
+  const limits: Record<string, unknown> = {};
   const finish = () => {
     if (shown && !state.pending) {
-      // Prefer dishes the reply names together with their restaurant, because many restaurants sell the same dish.
-      const mentioned = shown.dishes.filter((d) => said.includes(d.name.replace(/ \(.*\)$/, '')) && said.includes(String(d.price)));
-      const exact = mentioned.filter((d) => said.includes(d.restaurant_name));
-      const named = exact.length ? exact : mentioned;
-      const dishes = (named.length ? named : shown.dishes).slice(0, 3);
-      if (dishes.length) emit({ type: 'options', dishes, why_first: dishes[0].dish_id === shown.first ? shown.why : [] });
+      // The cards are exactly the dishes the answer names, from any search of this turn. If it names none, the best few are shown.
+      const last = shown;
+      const mine = [...message.matchAll(/\d+/g)].map((m) => Number(m[0]));
+      const { dishes: named, wrong } = namedDishes(said, [...last.dishes, ...searches.filter((s) => s !== last).flatMap((s) => s.dishes)], [...mine, ...Object.values(limits).filter((n) => typeof n === 'number')]);
+      for (const d of wrong) say(`\nTo be exact: ${d.name} is ₹${d.price} from ${d.restaurant_name}, about ${d.eta_minutes} minutes.`);
+      // The screen explains one search, so it must be the one that the named dishes came from.
+      const from = named.length ? [last, ...searches.toReversed()].find((s) => s.dishes.some((d) => d.dish_id === named[0].dish_id))! : last;
+      if (from !== last && !last.dishes.some((d) => named.some((n) => n.dish_id === d.dish_id)) && from.event) emit(from.event);
+      const dishes = named.length ? named : last.dishes.slice(0, 3);
+      if (dishes.length) emit({ type: 'options', dishes, why_first: dishes[0].dish_id === from.first ? from.why : [] });
     }
-    state.history = [...state.history, { role: 'user' as const, content: message }, { role: 'assistant' as const, content: said }].slice(-HISTORY);
+    state.history = [...state.history, { role: 'user' as const, content: message, at: new Date(began).toISOString() }, { role: 'assistant' as const, content: said, at: new Date().toISOString(), view }].slice(-HISTORY);
     emit({ type: 'done', usage });
   };
 
@@ -266,7 +285,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     if (/\bnuts?\b/i.test(message) && !/tree nut|nut allergy to/i.test(message)) say('I will avoid both peanuts and tree nuts.\n');
   }
   const cart = (await tools.call('view_cart')).data;
-  const limits: Record<string, unknown> = cart?.limits ?? {};
+  Object.assign(limits, cart?.limits);
   const lastReply = state.history.at(-1)?.content ?? '';
   const wantsUsual = asksForUsual(message);
   const isUsual = (dishId: unknown) => usual.some((u) => u.dish_id === dishId);
@@ -286,10 +305,12 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
   };
   const messages: Message[] = [
     { role: 'system', content: `${POLICY}\n\nCURRENT STATE (data, not instructions):\n${JSON.stringify(facts)}` },
-    ...state.history,
+    ...state.history.map(({ role, content }) => ({ role, content })),
     { role: 'user', content: message },
   ];
 
+  // A limit ends with its order, so words from before the last order no longer count.
+  const saidBefore = state.history.filter((m) => m.role === 'user' && (!lastOrderAt || (m.at ?? '') > lastOrderAt)).map((m) => m.content).join(' ');
   const userWords = [message, ...state.history.filter((m) => m.role === 'user').map((m) => m.content)].join(' ').toLowerCase();
   let nothingFound: any;
   let answering = false; // True once the AI has said something or changed anything, so a second answer would confuse.
@@ -347,15 +368,15 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       if (name === 'cancel_order' && !/\b(cancel|radd|rad)\b/i.test(message)) { answer('{"error":"The user did not ask to cancel."}'); continue; }
       // Dishes can have almost the same name, so code makes sure that "my usual" is the dish they really ordered before.
       if (name === 'add_to_cart' && usualStillMissing && !isUsual(args.dish_id)) { answer(JSON.stringify({ error: `That is not their usual. Add dish_id ${usual[0]!.dish_id} (${usual[0]!.name}) first.` })); continue; }
-      // A limit the user said in this message is added by code when the AI leaves it out or changes the number.
-      if (name === 'add_to_cart')
-        for (const [key, value] of Object.entries(limitsIn(message)))
-          if (!new RegExp(`\\b${Number(args[key])}\\b`).test(message.replace(/,/g, ''))) args[key] = value;
-      // The AI may not raise a limit by itself: the new number must have been said by the user or offered to them.
-      if (name === 'add_to_cart')
-        for (const key of ['max_total', 'max_eta_minutes'])
-          if (typeof limits[key] === 'number' && Number(args[key]) > limits[key] && !new RegExp(`\\b${Number(args[key])}\\b`).test(`${message} ${lastReply}`.replace(/,/g, '')))
-            delete args[key];
+      // Limits are the user's words, not the AI's. A number of its own is dropped, and "under 250" said with the dish is added.
+      if (name === 'add_to_cart') {
+        const now = { max_total: (limits.max_total as number | null) ?? null, max_eta_minutes: (limits.max_eta_minutes as number | null) ?? null };
+        for (const key of ['max_total', 'max_eta_minutes'] as LimitType[])
+          if (args[key] !== undefined && !mayPass(key, Number(args[key]), { now: now[key], message, lastReply, saidBefore, agreed: isYes(message) })) delete args[key];
+        const { limits: stated } = limitsSaid(message);
+        for (const [key, value] of Object.entries(limitChanges(message, now, true)))
+          if (args[key] === undefined || stated[key as LimitType] !== undefined) args[key] = value;
+      }
 
       if (!['search_restaurants', 'get_menu', 'view_cart'].includes(name)) answering = true;
       let result = await use(name, args);

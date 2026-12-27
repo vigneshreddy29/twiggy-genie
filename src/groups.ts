@@ -229,10 +229,17 @@ export async function propose(db: Db, who: User, id: string, startNewCart = fals
       max_eta_minutes: g.max_eta_minutes === null ? limits.max_eta_minutes : Math.min(g.max_eta_minutes, limits.max_eta_minutes ?? Infinity),
     };
     const result = allocate(host, people, rules);
-    if (!result.ok)
-      throw new AppError('GROUP_NOT_POSSIBLE', result.obstacles.map((o) => o.detail).join(' '), result.revisions.length
+    if (!result.ok) {
+      // The group's budget is its own. If the host's personal limit is what stops it, a larger group budget would not help.
+      const own = [
+        ...(rules.budget < g.budget ? [`Your own limit of ₹${limits.max_total} for this order is lower than the group budget of ₹${g.budget}. Remove it from your requirements to use the group budget.`] : []),
+        ...(limits.max_eta_minutes !== null && limits.max_eta_minutes < (g.max_eta_minutes ?? Infinity) ? [`Your own limit of ${limits.max_eta_minutes} minutes for this order also applies. Remove it from your requirements to allow longer.`] : []),
+      ];
+      result.revisions = result.revisions.filter((r) => (r.budget ?? 0) <= (limits.max_total ?? Infinity) && (r.max_eta_minutes ?? 0) <= (limits.max_eta_minutes ?? Infinity));
+      throw new AppError('GROUP_NOT_POSSIBLE', [...result.obstacles.map((o) => o.detail), ...own].join(' '), result.revisions.length
         ? 'Show these options to the host. Change the group only if they choose one.' : 'The people it names can check their entry, or the group can order separately.',
       { obstacles: result.obstacles, revisions: result.revisions as Revision[] });
+    }
 
     await clearCart(sql, host.id);
     await sql.query('UPDATE carts SET group_id=$2, group_version=$3 WHERE user_id=$1', [host.id, id, g.version]);

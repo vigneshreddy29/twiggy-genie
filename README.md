@@ -84,9 +84,9 @@ npm run eval:journeys    # the conversations
 ## Test it
 
 ```bash
-npm test                 # 278 tests, no AI and no key needed
+npm test                 # 299 tests, no AI and no key needed
 npm run typecheck
-npm run test:e2e         # five browser scripts; needs the Playwright CLI and Bash
+npm run test:e2e         # six browser scripts; needs the Playwright CLI and Bash
 ```
 
 Tests use an empty in-memory database. To run them on a real PostgreSQL server, set `TEST_DATABASE_URL` to an empty test database and add `--test-concurrency=1`. We have not done that yet.

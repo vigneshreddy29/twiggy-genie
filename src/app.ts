@@ -4,14 +4,15 @@ import { createMcpHandler, OAuthError, OAuthErrorCode, type AuthInfo } from '@mo
 import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as z from 'zod/v4';
-import { connectTools, newChat, PROMPT_VERSION, runTurn, type AgentEvent, type ChatState } from './agent.ts';
+import { connectTools, newChat, PROMPT_VERSION, runTurn, wantsToOrder, type AgentEvent, type ChatState } from './agent.ts';
 import { changeCart, clearCart, readCart } from './cart.ts';
-import { listConstraints, readLimits, removeConstraint, searchFor, type Source } from './constraints.ts';
+import { endLimits, listConstraints, readLimits, recordConstraints, removeConstraint, searchFor, type Source } from './constraints.ts';
+import { limitChanges, limitsEnded } from './limits.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import type { Model } from './llm.ts';
 import { buildMcpServer, cartInput, searchInput } from './mcp.ts';
-import { cancelOrder, orderFrom, orderNews, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
+import { newsSince, cancelOrder, orderFrom, orderNews, placeOrder, previewOrder, trackOrder, getReceipt } from './orders.ts';
 import { listReceipts } from './receipts.ts';
 import { evidence, runScenario } from './lab.ts';
 import { MAX_QUANTITY_EACH } from './allocate.ts';
@@ -201,14 +202,22 @@ export function createApp(db: Db, model?: Model) {
   api.use('/chat', personOnly);
   const readChat = async (userId: string) =>
     (await db.query<{ state: ChatState }>('SELECT state FROM chats WHERE user_id=$1', [userId]))[0]?.state ?? newChat();
+  const rulesMark = async (user: User) => `${user.version}.${(await readLimits(db, user.id)).version}.${user.city}`;
+  const lastOrderAt = async (userId: string) =>
+    (await db.query<{ placed_at: Date }>('SELECT placed_at FROM orders WHERE user_id=$1 ORDER BY placed_at DESC LIMIT 1', [userId]))[0]?.placed_at.toISOString();
   const talking = new Map<string, string>(); // user id to the message being answered
 
   api.get('/chat', async (_req, res) => {
     const answering = talking.get(me(res).id) ?? null; // Read first: an answer that ends during this request is then already saved.
     const { history, pending, turns = 0 } = await readChat(me(res).id);
+    const since = history.find((h) => h.at)?.at;
+    const last = history.at(-1);
+    // A way out belongs to the rules it was worked out for. After an order, or a change of rules, profile or city, it is only history.
+    const offersOpen = Boolean(last?.view?.rules_mark && last.view.rules_mark === await rulesMark(me(res)) && !((await lastOrderAt(me(res).id) ?? '') > last.at!));
     // Offer a yes only while that preview can still be ordered. If it changed or ran out, asking would mislead.
     const [shown] = pending ? await db.query<{ receipt_id: string }>('SELECT receipt_id FROM previews WHERE id=$1 AND user_id=$2', [pending.confirmation_id, me(res).id]) : [];
-    res.json({ history, waiting_for_yes: Boolean(shown && (await getReceipt(db, me(res), shown.receipt_id)).now === 'awaiting_confirmation'), answering, turns });
+    res.json({ history, waiting_for_yes: Boolean(shown && (await getReceipt(db, me(res), shown.receipt_id)).now === 'awaiting_confirmation'), answering, turns,
+      offers_open: offersOpen, news: since ? await newsSince(db, me(res), since) : [] });
   });
   api.delete('/chat', async (_req, res) => {
     await db.query('DELETE FROM chats WHERE user_id=$1', [me(res).id]);
@@ -241,7 +250,18 @@ export function createApp(db: Db, model?: Model) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', 'x-turn': String((state.turns ?? 0) + 1) });
       try {
         state.seen = state.seen.filter((d) => catalogue.restaurant.get(catalogue.dish.get(d.dish_id)?.restaurant_id ?? '')?.city === user.city);
-        await runTurn(state, message, tools, model, send, user.city, (await readUsual(db, user)).suggestions);
+        // Code saves the limits in this message before the AI sees it, so they hold everywhere even if the AI forgets them.
+        const changes = limitChanges(message, await readLimits(db, user.id), wantsToOrder(message));
+        const over = limitsEnded(message).filter((type) => changes[type] === undefined);
+        await endLimits(db, user, over);
+        await recordConstraints(db, user, changes, 'chat');
+        if (over.length || Object.keys(changes).length) send({ type: 'cart' });
+        await runTurn(state, message, tools, model, send, user.city, (await readUsual(db, user)).suggestions, await lastOrderAt(user.id));
+        const view = state.history.at(-1)?.view;
+        if (view) {
+          view.active = (await listConstraints(db, user)).active.map(({ id, type, value }) => ({ id: String(id), type, value }));
+          view.rules_mark = await rulesMark(user);
+        }
         state.turns = (state.turns ?? 0) + 1;
       } catch (error) {
         log.error = error instanceof Error ? error.message : 'unknown';

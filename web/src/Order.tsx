@@ -35,7 +35,7 @@ export function useReceipt(preview: any, version: number, onStatus: (now: string
 }
 
 /** The review page. It shows and asks; only the server can turn the approval into an order. */
-export function Checkout({ cart, onCart, preview, status, active, refresh, onAgain, onPlaced, onBack, onProfile }: { cart: any; onCart: () => void; preview: any; status: ReturnType<typeof useReceipt>; active: any[]; refresh: () => Promise<unknown>; onAgain: () => Promise<void>; onPlaced: () => void; onBack: () => void; onProfile: () => void }) {
+export function Checkout({ cart, onCart, preview, status, active, refresh, onAgain, onPlaced, onBack, onProfile }: { cart: any; onCart: () => void; preview: any; status: ReturnType<typeof useReceipt>; active: any[]; refresh: () => Promise<unknown>; onAgain: () => Promise<void>; onPlaced: (order: any) => void; onBack: () => void; onProfile: () => void }) {
   const [error, setError] = useState<ApiError | null>(null);
   const [second, setSecond] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export function Checkout({ cart, onCart, preview, status, active, refresh, onAga
     const problem = asError(e);
     if (problem.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED') setSecond(true); else { setError(problem); await refresh(); }
   } setBusy(false); };
-  const place = () => run(async () => { await api('POST', '/orders', { confirmation_id: preview.confirmation_id, ...(second && { acknowledge_high_value: true }) }); onPlaced(); await refresh(); });
+  const place = () => run(async () => { const order = await api('POST', '/orders', { confirmation_id: preview.confirmation_id, ...(second && { acknowledge_high_value: true }) }); onPlaced(order); await refresh(); });
   const { receipt } = status;
   const now: string | undefined = receipt?.now;
   const open = now === 'awaiting_confirmation';

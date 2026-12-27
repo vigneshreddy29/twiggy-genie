@@ -29,13 +29,17 @@ export function Rule({ type, value }: { type: string; value: string }) {
   return <span className={`rule ${kind}`} title={KIND[kind]}>{ruleWords(type, value)}<span className="sr"> ({KIND[kind]})</span></span>;
 }
 
+/** The same rule can stand in the profile and be said again in the chat. Both are kept; it is shown once. The profile comes first. */
+const once = (rules: any[]): any[] => rules.filter((r, i) => rules.findIndex((x) => x.type === r.type && x.value === r.value) === i);
+const ALSO: Record<string, string> = { chat: 'Also said in this chat', app: 'Also chosen in the app', assistant: 'Also given by your assistant' };
+
 /** Profile and stated rules, plus what this one request asked for, without saying anything twice. */
 export function merged(asked: Asked[], active: any[]): { type: string; value: string }[] {
-  const saved = active.filter((r) => !(r.type === 'diet' && r.value === 'nonveg'));
+  const saved = once(active).filter((r) => !(r.type === 'diet' && r.value === 'nonveg'));
   const vegSaved = saved.some((r) => r.type === 'diet' && r.value !== 'eggetarian');
-  // A taste said in this request is also in the ledger by now, so show it once.
+  // What this request said may also be in the ledger by now, so show it once.
   const known = new Set(saved.map((r) => ruleWords(r.type, r.value)));
-  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved) && !(kindOf(a.type) === 'wish' && known.has(ruleWords(a.type, a.value))))];
+  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved) && !known.has(ruleWords(a.type, a.value)))];
   const order: Kind[] = ['never', 'limit', 'wish'];
   return all.sort((a, b) => order.indexOf(kindOf(a.type)) - order.indexOf(kindOf(b.type)));
 }
@@ -80,7 +84,7 @@ const LIMIT: Record<string, { is: string; words: (v: string) => string; allow: (
   cuisine: { is: 'Cuisine', words: (v) => v, allow: () => 'Accept this cuisine' },
 };
 /** Allergies and diet can never be in "closest": the server does not offer them, so nothing here can loosen them. */
-export function Recovery({ found, asked, active, refresh }: { found: any; asked: Asked[]; active: any[]; refresh: () => Promise<unknown> }) {
+export function Recovery({ found, asked, active, refresh, closed }: { found: any; asked: Asked[]; active: any[]; refresh: () => Promise<unknown>; closed?: boolean }) {
   const blocked = found.reasons.filter((r: any) => REASON[r.code]);
   const unknown = found.reasons.find((r: any) => r.code === 'NOT_ON_ANY_MENU');
   return <section className="recovery" aria-label="No exact match">
@@ -91,27 +95,30 @@ export function Recovery({ found, asked, active, refresh }: { found: any; asked:
       {unknown && <li>Not on any menu here: <b>{unknown.source.replace('asked for: ', '')}</b>.</li>}
       {!found.closest.length && !blocked.length && !unknown && <li>{found.explanation}</li>}
     </ul>
-    {found.closest.map((c: any) => <Change key={c.change} c={c} asked={asked} active={active} refresh={refresh} />)}
+    {found.closest.map((c: any) => <Change key={c.change} c={c} asked={asked} active={active} refresh={refresh} closed={closed} />)}
     {found.alternatives.length > 0 && <><h4>{found.closest.length ? 'Or keep every limit and have' : 'These do fit your limits'}</h4>
       <ul className="dishes">{found.alternatives.map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh} />)}</ul></>}
   </section>;
 }
 
-function Change({ c, asked, active, refresh }: { c: any; asked: Asked[]; active: any[]; refresh: () => Promise<unknown> }) {
+function Change({ c, asked, active, refresh, closed }: { c: any; asked: Asked[]; active: any[]; refresh: () => Promise<unknown>; closed?: boolean }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
   const [error, setError] = useState<ApiError | null>(null);
   const limit = LIMIT[c.change]!;
   const spice = c.change === 'min_spice' || c.change === 'max_spice';
-  const stays = merged(asked, active).filter((r) => r.type !== c.change && !(spice && ['taste', 'spicy', 'mild'].includes(r.type)) && r.type !== 'food' && r.type !== 'prefer');
+  // The button names the new number, so pressing it is the person's own permission to raise that one limit of the order.
+  const type = c.change === 'max_price' ? 'max_total' : c.change;
+  const raise = active.some((r) => r.type === type && Number(r.value) < Number(c.to)) && { [type]: Number(c.to) };
+  const stays = merged(asked, active).filter((r) => r.type !== c.change && !(raise && r.type === type) && !(spice && ['taste', 'spicy', 'mild'].includes(r.type)) && r.type !== 'food' && r.type !== 'prefer');
   const allow = async (fresh = false) => {
     setState('busy'); setError(null);
-    try { await api('POST', '/cart', { dish_id: c.dish.dish_id, ...(fresh && { start_new_cart: true }) }); await refresh(); setState('done'); } catch (e) { setError(asError(e)); setState('idle'); }
+    try { await api('POST', '/cart', { dish_id: c.dish.dish_id, ...raise, ...(fresh && { start_new_cart: true }) }); await refresh(); setState('done'); } catch (e) { setError(asError(e)); setState('idle'); }
   };
   return <article className="change"><Photo name={c.dish.name} />
     <div className="grow"><h4>{c.dish.name}</h4><p className="muted">{c.dish.restaurant_name}, {rupees(c.dish.price)}, about {c.dish.eta_minutes} min</p>
       <p className="trade"><s>{limit.words(c.from)}</s> <span aria-hidden="true">to</span><span className="sr">would become</span> <b>{c.change === 'cuisine' ? c.to.split(', ')[0] : limit.words(c.to)}</b> <span className="impact">{c.impact}</span></p>
       {stays.length > 0 && <div className="stays"><span className="label">Stays the same</span><ul>{stays.map((r) => <li key={r.type + r.value}><Rule {...r} /></li>)}</ul></div>}
-      {state === 'done' ? <p role="status"><b>Added to your cart</b> with your permission.</p> : <button type="button" className="secondary" disabled={state === 'busy'} onClick={() => void allow()}>{state === 'busy' ? 'Adding' : `${limit.allow(c.to)} and add it`}</button>}
+      {state === 'done' ? <p role="status"><b>Added to your cart</b> with your permission.</p> : closed ? <p className="muted">This was offered earlier. Ask Genie again to use it.</p> : <button type="button" className="secondary" disabled={state === 'busy'} onClick={() => void allow()}>{state === 'busy' ? 'Adding' : `${limit.allow(c.to)} and add it`}</button>}
       {error && <div className="problem" role="alert"><p>{error.message}</p>{error.offersNewCart && <><button type="button" onClick={() => void allow(true)}>Empty the cart and add this</button><button type="button" onClick={() => setError(null)}>Keep my cart</button></>}</div>}
     </div></article>;
 }
@@ -122,9 +129,10 @@ export function Ledger({ active, refresh, onEditProfile }: { active: any[]; refr
   const [error, setError] = useState<ApiError | null>(null);
   const remove = async (id: string) => { setError(null); try { await api('DELETE', `/constraints/${id}`); setAsking(null); await refresh(); } catch (e) { setError(asError(e)); } };
   const group = (kind: Kind, name: string) => {
-    const list = active.filter((r) => kindOf(r.type) === kind);
+    const list = once(active.filter((r) => kindOf(r.type) === kind));
+    const also = (r: any) => active.find((x) => x.type === r.type && x.value === r.value && x.id !== r.id);
     return list.length > 0 && <div className="ledger-group"><h3>{name}</h3><ul>{list.map((r) => <li key={r.id} className={r.source === 'profile' ? '' : 'said-now'}>
-      <Rule type={r.type} value={r.value} />
+      <Rule type={r.type} value={r.value} />{also(r) && <span className="muted">{ALSO[also(r).source]}</span>}
       {r.source === 'profile' ? <button type="button" className="link" onClick={onEditProfile} aria-label={`Change ${ruleWords(r.type, r.value)} in your profile`}>Profile</button>
         : asking === r.id ? <span className="ask">{r.type === 'allergen' ? `Allow dishes with ${nice(r.value)}?` : 'Remove it?'} <button type="button" onClick={() => void remove(r.id)}>Remove</button><button type="button" onClick={() => setAsking(null)}>Keep</button></span>
           : <button type="button" className="link" onClick={() => setAsking(r.id)} aria-label={`Remove ${ruleWords(r.type, r.value)}`}>Remove</button>}

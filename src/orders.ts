@@ -215,6 +215,13 @@ export async function* orderNews(db: Db, user: User, after: string | undefined, 
   }
 }
 
+/** The steps of recent orders since a moment, so a reloaded chat can show the news again. Only steps that have happened. */
+export async function newsSince(sql: Sql, user: User, since: string) {
+  const rows = await sql.query<OrderRow>('SELECT * FROM orders WHERE user_id=$1 ORDER BY placed_at DESC LIMIT 5', [user.id]);
+  return rows.flatMap((o) => timeline(o.placed_at, o.cancelled_at).slice(1).filter((s) => s.at > since).map((s) => ({ ...s, order_id: o.id, restaurant_name: o.restaurant_name })))
+    .sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
 /** After a lost reply: did this confirmation become an order? */
 export async function orderFrom(db: Db, user: User, confirmationId: string) {
   const [row] = await db.query<{ id: string }>('SELECT id FROM orders WHERE confirmation_id=$1 AND user_id=$2', [confirmationId, user.id]);

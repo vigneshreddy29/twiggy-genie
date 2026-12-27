@@ -148,7 +148,8 @@ async function applyChange(db: Db, who: User, change: CartChange, source: Source
     await bump(sql, user.id);
 
     const updated = await readCart(sql, user);
-    assertLimits(updated);
+    // A limit can be stated after the cart is full. Taking dishes out must then work; the preview still refuses until it fits.
+    if (!(mode === 'set' && quantity < current)) assertLimits(updated);
     return updated;
   });
 }

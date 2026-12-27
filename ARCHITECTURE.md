@@ -23,8 +23,8 @@ Everything runs as one Node process, so there is one thing to deploy and one pla
 |---|---|
 | Web API, login, streaming | `src/app.ts`, `src/users.ts`, `src/server.ts`, `src/stop.ts` |
 | MCP server, eight tools | `src/mcp.ts` |
-| Genie and the AI providers | `src/agent.ts`, `src/llm.ts` |
-| What a person may eat and spend | `src/safety.ts`, `src/constraints.ts` |
+| Genie and the AI providers | `src/agent.ts`, `src/cards.ts`, `src/llm.ts` |
+| What a person may eat and spend | `src/safety.ts`, `src/limits.ts`, `src/constraints.ts` |
 | Search, ranking, no-match help | `src/search.ts`, `src/query.ts`, `src/ranking.ts` |
 | Cart, preview, order, receipts | `src/cart.ts`, `src/orders.ts`, `src/receipts.ts` |
 | Group orders, "your usual" | `src/groups.ts`, `src/allocate.ts`, `src/usual.ts` |
