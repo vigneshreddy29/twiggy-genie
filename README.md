@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" width="96" alt="Twiggy Genie logo: a steaming bowl of food">
+
 # Twiggy Genie
 
 ### Tell Genie what you crave. Stay in control.
@@ -13,11 +15,14 @@ Order food by chatting in English or Hinglish. The AI suggests, but only code de
 
 **[Open the live app](https://site--twiggy-genie--l2jnh8xfbrn9.code.run)** &nbsp;|&nbsp; **[Try to break it](https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge)** &nbsp;|&nbsp; [Quick start](#quick-start) &nbsp;|&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;|&nbsp; [Evaluation](docs/EVALUATION.md)
 
-<img src="docs/assets/twiggy-demo.gif" width="860" alt="A person asks for a vegetarian meal under ₹300 with no peanuts. Genie lists dishes that fit, the person adds pani puri for ₹92, reviews the checks, approves, and the order is placed.">
+<img src="docs/assets/twiggy-demo.gif" width="900" alt="A person asks for a vegetarian meal under ₹300 with no peanuts. Genie lists dishes that fit, the person adds pani puri for ₹92, reviews the checks, approves, and the order is placed.">
 
 <sub>The real app and a real AI answer, recorded on a private test database. Waiting time is shortened. <a href="docs/assets/twiggy-preview.webp">Still picture</a></sub>
 
 </div>
+
+> **"The AI may suggest, but only code may decide."**<br>
+> The one rule everything here is built on
 
 ## Why it is different
 
@@ -30,6 +35,23 @@ An AI that spends your money can misunderstand you, forget your allergy, or be t
 - **Groups work too.** Friends join by link, set their own diet and allergies, and choose their own dishes.
 - **Genie uses its own public MCP server.** It meets the same rules as any other assistant, with no shortcut.
 
+## More to explore
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/assets/feature-group.webp" alt="A friend with a gluten allergy chooses dishes from a shared menu. Dishes that contain gluten cannot be chosen, and the reason is shown."></td>
+    <td width="33%"><img src="docs/assets/feature-lab.webp" alt="The Verification Lab after running all eight scenarios, with the result of each one."></td>
+    <td width="33%"><img src="docs/assets/feature-cravings.webp" alt="Photographs of dishes to start from, such as something spicy, under 200 rupees, or quick delivery."></td>
+  </tr>
+  <tr>
+    <td><b>Order as a group.</b> Each friend picks from the same menu, and their own allergies are respected.</td>
+    <td><b>Attack it yourself.</b> Seven attempts to break the rules, run while you watch.</td>
+    <td><b>Start from a craving.</b> Tap a photo or ask for a surprise. No AI call is used.</td>
+  </tr>
+</table>
+
+Twiggy also offers **real alternatives** when nothing fits, suggests **your usual** from past orders, and brings **order news** into the chat as it happens.
+
 ## Try it
 
 Choose **Start ordering** to continue as a guest. **No test login or password is needed**, or you can create an account with an email address. Food, payment and delivery are simulated.
@@ -40,7 +62,16 @@ Choose **Start ordering** to continue as a guest. **No test login or password is
 | `Order one idli sambar` then `yes` | A preview first, and an order only after your yes |
 | `anda nahi chahiye, biryani dikhao` | Hinglish for "no eggs, show me biryani". The no-egg rule is saved |
 
-The **[Verification Lab](https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge)** runs eight attacks and a live MCP session while you watch.
+The **[Verification Lab](https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge)** runs one valid order, seven attempts to break the rules and a live MCP session while you watch.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-dark.png">
+  <img src="docs/assets/diagram-system-light.png" width="760" alt="A browser reaches the web API, and an outside assistant reaches the MCP server. Genie sits between the web API, the AI provider and the MCP server. Every path goes through one box of rules and commerce code before it reaches PostgreSQL.">
+</picture>
+
+Every path to an order goes through the green box, which is plain code. You ask, Genie searches and prepares a cart, code checks it, and you approve the exact order. The full design, with the order flow, data model and trade-offs, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Quick start
 
@@ -104,7 +135,7 @@ npm run eval             # the 40 requests; needs a key and about 100 AI calls
 |---|---|
 | Used on the live site | Accounts and guests, search, cart, orders, tracking, cancelling, all eight MCP tools, safety rules, group orders |
 | Fully tested locally, tried briefly live | Longer Genie conversations, Hinglish |
-| Tested locally | Decision receipts, alternatives when nothing fits, "Your usual?", order news in the chat |
+| Tested locally | Decision receipts, alternatives when nothing fits, "Your usual?", order news in the chat, craving and surprise shortcuts |
 | Not built | Voice, suggestions by time of day |
 
 The food data does not cover shared kitchens, so no dish is ever promised to be safe. The free AI limits can also slow the chat when several people use it at once. Read all the [known limitations](KNOWN_LIMITATIONS.md).
@@ -119,5 +150,8 @@ The food data does not cover shared kitchens, so no dish is ever promised to be 
 ## Read more
 
 [Architecture](ARCHITECTURE.md) | [Requirements and evidence](docs/REQUIREMENTS.md) | [Security](SECURITY.md) | [MCP](docs/MCP.md) | [Deployment](docs/DEPLOY.md) | [Dataset audit](docs/DATASET_AUDIT.md) | [Receipts, groups and Hinglish](docs/DECISIONS_AND_GROUPS.md)
+
+> "One cannot think well, love well, sleep well, if one has not dined well."<br>
+> Virginia Woolf, *A Room of One's Own*
 
 <sub>Dish pictures show the kind of dish, not a restaurant's own plate. They come from Wikimedia Commons, with authors and licences listed on the menu page.</sub>

@@ -12,6 +12,7 @@
 - The free Gemini limits measured on 26 and 27 December 2026 were 15 requests a minute and 500 a day for each model. One order uses about two to four. Several people chatting at once will reach the limit. Genie then waits up to 25 seconds, uses the backup model, and after that offers a plain menu search.
 - Both models use one key, so a problem with the key stops both. The menu, cart, group orders and MCP tools keep working.
 - The AI is not deterministic. A request that passed can fail next time.
+- The AI sometimes puts `**` around dish names, and the chat shows these marks as plain text. The dish cards and prices below the text come from code and are not affected.
 - Code, not the AI, reads a total budget or a delivery time from every chat message and holds it until the order is placed or the person changes it. It knows common English and Hinglish phrasings with digits. "Three hundred rupees" in words still depends on the AI passing it on.
 - "Dosa under 200", said while only looking, is read as the price of one dish, and the screen says "a dish". Say "budget" or "total" to limit the whole order.
 - "Each dish under 200" is held by code in the chat, together with any total. It is not a filter on the menu page, and a dish the person adds there by hand is their own choice; the total still holds for it.
