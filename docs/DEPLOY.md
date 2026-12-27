@@ -63,8 +63,12 @@ From a laptop in India. All users were made up.
 | Following one order to its delivery | Five steps on one connection, each within 0.3 s |
 | `/mcp` from outside with MCP Inspector | 13 of 13 checks, all eight tools: [mcp-trace.md](mcp-trace.md) |
 | `/judge` | 8 of 8 as expected |
-| Database tests on Neon (PostgreSQL 18.7) | 161 of 161; 10 simultaneous confirmations from two processes gave one order |
+| Database tests on Neon (PostgreSQL 18.7) | 163 of 163; 10 simultaneous confirmations from two processes gave one order |
 | Idle server with health checks | No database queries and no open connections |
 | First visit after sleeping | Not measured yet |
+
+On the morning of 27 December the site was away for about half an hour. Render's log shows that a deployment began at 11:01:44, but Render ran our start command only at 11:15:16. The app was then listening after 6 seconds. That deployment timed out, a port check failed although the app said it was listening, and the start at 11:34:37 worked, again in 6 seconds. So the wait was at Render and not in the app.
+
+While looking for the cause we found that our start could wait for ever for a database that signs in and then stays silent. That did not cause this outage. It now gives up after 10 seconds and tries three times.
 
 Two faults showed only here. Request limits counted a proxy's address instead of the visitor's (`PROXY_HOPS`). A message sent before the saved chat had loaded could leave the page blank or lose the answer. Both have a test that failed before the fix.

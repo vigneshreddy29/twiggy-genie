@@ -171,21 +171,35 @@ async function migrate(sql: Script): Promise<void> {
   }
 }
 
-/** Real Postgres when DATABASE_URL is set; otherwise an embedded Postgres, so tests run the same SQL. */
-export async function openDb(url = process.env.DATABASE_URL, dataDir?: string): Promise<Db> {
+/** Creates or updates the tables, all or nothing. */
+async function prepare(pool: pg.Pool): Promise<void> {
+  const setup = await pool.connect();
+  let broken = false;
+  try {
+    await setup.query('BEGIN');
+    await setup.query('SELECT pg_advisory_xact_lock(4207)'); // Two servers starting together must not both migrate.
+    await migrate({ exec: (text) => setup.query(text), query: async <T>(text: string, params: unknown[] = []) => (await setup.query(text, params)).rows as T[] });
+    await setup.query('COMMIT');
+  } catch (error) {
+    broken = true; // Closing the connection undoes everything.
+    throw error;
+  } finally { setup.release(broken); }
+}
+
+const TRIES = 3;
+/**
+ * Real Postgres when DATABASE_URL is set; otherwise an embedded Postgres, so tests run the same SQL.
+ * No wait on a real server is endless: a sleeping free database can take the connection and then stay silent, and the site would never start.
+ */
+export async function openDb(url = process.env.DATABASE_URL, dataDir?: string, waitMs = 10_000): Promise<Db> {
   if (url) {
-    const pool = new pg.Pool({ connectionString: url, max: 8, connectionTimeoutMillis: 10_000 });
+    const pool = new pg.Pool({ connectionString: url, max: 8, connectionTimeoutMillis: waitMs, query_timeout: waitMs, keepAlive: true });
     pool.on('error', (error) => console.error('idle database connection failed:', error.message));
-    const setup = await pool.connect();
-    try {
-      await setup.query('BEGIN');
-      await setup.query('SELECT pg_advisory_xact_lock(4207)'); // Two servers starting together must not both migrate.
-      await migrate({ exec: (text) => setup.query(text), query: async <T>(text: string, params: unknown[] = []) => (await setup.query(text, params)).rows as T[] });
-      await setup.query('COMMIT');
-    } catch (error) {
-      await setup.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally { setup.release(); }
+    for (let attempt = 1; ; attempt++) try { await prepare(pool); break; } catch (error) {
+      console.error(`database not ready, try ${attempt} of ${TRIES}:`, error instanceof Error ? error.message : 'unknown');
+      if (attempt === TRIES) { void pool.end(); throw error; }
+      await new Promise((done) => setTimeout(done, 1000));
+    }
     return {
       query: async <T>(text: string, params: unknown[] = []) => (await pool.query(text, params)).rows as T[],
       async tx(work) {
