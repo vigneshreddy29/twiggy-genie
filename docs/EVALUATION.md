@@ -51,6 +51,8 @@ The published runs measured the code that followed commit `a619f13`, with the fi
 - **The meal is passed on.** Code gives the search the meal a person names ("nashta") when the AI leaves it out. Without a meal in the message it does nothing. The 6 official requests that name one were run again with the real AI: 6 of 6. Two breakfast questions were also right, in English and in Hinglish.
 - **Limits on screen, and a stricter search.** A dish price that a person named is shown even when it equals the total. A total from the AI that is not a plain number is refused, as it was before the fixes. Tested without the AI; the suites were not repeated.
 
+One more change came later the same day, in commit `125d370`. **A price for each dish can be given together with a total**, and code holds the chat to both. It has its own tests and was tried with the real AI in two conversations, one in English and one in Hinglish. The suites were not repeated.
+
 ## What the numbers do not show
 
 - These 40 requests were used to find and fix problems. They are not an independent test, and a wider unseen set has not been written.
