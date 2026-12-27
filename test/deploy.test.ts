@@ -15,6 +15,16 @@ test('ready means the database answers; alive does not depend on it', async () =
   assert.equal((await app.http('GET', '/healthz')).status, 200);
   app.close();
 });
+test('behind several proxies, limits count the visitor: not a shared proxy, and not an address the visitor invents', async () => {
+  process.env.PROXY_HOPS = '3'; // As on Render: visitor, Cloudflare, Render.
+  const db = await testDb(); const app = await serve(db); delete process.env.PROXY_HOPS;
+  const ask = async (invented: string, visitor: string, proxy: number) => (await fetch(`${app.base}/readyz`, { headers: { 'x-forwarded-for': `${invented}, ${visitor}, 172.70.0.${proxy}, 10.0.0.${proxy}` } })).status;
+  try {
+    const one: number[] = []; for (let i = 0; i < 31; i++) one.push(await ask(`203.0.113.${i}`, '198.51.100.1', i));
+    assert.deepEqual([one.slice(0, 30).every((s) => s === 200), one[30]], [true, 429]);
+    assert.equal(await ask('203.0.113.1', '198.51.100.2', 1), 200, 'another visitor through the same proxy is not affected');
+  } finally { app.close(); await db.close(); }
+});
 test('stopping does not wait forever for a page that follows an order', async () => {
   const db = await testDb();
   const server = createApp(db).listen(0); await new Promise((r) => server.once('listening', r));

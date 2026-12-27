@@ -67,7 +67,8 @@ const cookieToken = (req: Request) => /(?:^|;\s*)twiggy=([\w-]+)/.exec(req.heade
 
 export function createApp(db: Db, model?: Model) {
   const app = express();
-  app.set('trust proxy', 1);
+  // How many proxies stand in front, so limits count the visitor. Too few counts a shared proxy; too many believes an invented address.
+  app.set('trust proxy', Number(process.env.PROXY_HOPS ?? 1));
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
   app.use((_req, res, next) => {
