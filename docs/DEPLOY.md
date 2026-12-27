@@ -1,6 +1,6 @@
 # Deploy
 
-One Node service that serves the site, the API and `/mcp`, plus one PostgreSQL database. Prepared for the free plans of Render and Neon, both in Singapore; any host that runs Node 22.18 or newer works. **These steps have not been carried out yet.**
+One Node service that serves the site, the API and `/mcp`, plus one PostgreSQL database. Prepared for the free plans of Render and Neon, both in Singapore; any host that runs Node 22.18 or newer works. It runs at https://twiggy-genie-2iab.onrender.com since 27 December 2026.
 
 ## Settings
 
@@ -10,6 +10,7 @@ One Node service that serves the site, the API and `/mcp`, plus one PostgreSQL d
 | `NODE_ENV` | `production` |
 | `LLM_API_KEY` | The AI key. Without it the chat is off and everything else works |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_BACKUP_MODEL` | As in `.env.example` |
+| `PROXY_HOPS` | How many proxies stand in front of the app: `3` on Render. Request limits need it to recognise a visitor |
 | `PORT` | Set by the host |
 
 Type secrets into the host's settings. Never put them in a file in the repository.
@@ -48,3 +49,22 @@ Do not add a payment card to either service. Without one, going over a limit pau
 ## Going back
 
 Deploy the previous commit in Render's dashboard. Database changes so far only add columns or tables after version 2, so the previous code still runs. Neon can restore the database to an earlier moment; how far back depends on the plan.
+
+## Measured on 27 December 2026
+
+From a laptop in India. All users were made up.
+
+| Check | Result |
+|---|---|
+| `/readyz`, which asks the database once, ten times | 0.16 to 0.23 s |
+| First screen on a phone-size screen with an empty cache | 0.9 to 1.3 s, 281 KB |
+| Real AI: a request that ends in a preview | 2 to 8 s; the first words after 1 to 4 s |
+| "Yes" to the order being placed, decided by code | 1.1 s |
+| Following one order to its delivery | Five steps on one connection, each within 0.3 s |
+| `/mcp` from outside with MCP Inspector | 13 of 13 checks, all eight tools: [mcp-trace.md](mcp-trace.md) |
+| `/judge` | 8 of 8 as expected |
+| Database tests on Neon (PostgreSQL 18.7) | 161 of 161; 10 simultaneous confirmations from two processes gave one order |
+| Idle server with health checks | No database queries and no open connections |
+| First visit after sleeping | Not measured yet |
+
+Two faults showed only here. Request limits counted a proxy's address instead of the visitor's (`PROXY_HOPS`). A message sent before the saved chat had loaded could leave the page blank or lose the answer. Both have a test that failed before the fix.

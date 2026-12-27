@@ -16,8 +16,8 @@
 - Unusual spellings of allergies in chat can be missed by the code; the AI also listens. Allergies in the profile always apply.
 
 ## Running it
-- Not deployed yet. Everything so far was checked on one Windows laptop.
-- The tests ran on the embedded database (PGlite), which handles one connection at a time. Races on a real PostgreSQL server have not been tested.
+- The live site was checked from one laptop in India, with a phone-size screen but not on a real phone.
+- The live site has been tested with a few visitors at once, not under heavy load.
 - On Render's free plan the service sleeps after 15 minutes without visitors, and the next visit then takes about a minute. We do not send artificial traffic to keep it awake.
 - Request limits are counted in memory, so they restart with the server and are not shared between several servers.
 - Group pages ask for news every 5 to 10 seconds. They stop in a hidden tab or after ten minutes without a touch, so a forgotten page does not use up the free database hours.

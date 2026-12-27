@@ -6,8 +6,8 @@ An AI that spends your money can misunderstand you, forget your allergy, or be t
 
 | | |
 |---|---|
-| Live site | Not deployed yet |
-| Try to break it | `/judge` on the running site: eight attacks, a live MCP session and the evaluation results |
+| Live site | https://twiggy-genie-2iab.onrender.com (free hosting: after 15 quiet minutes the first visit can take about a minute) |
+| Try to break it | [https://twiggy-genie-2iab.onrender.com/judge](https://twiggy-genie-2iab.onrender.com/judge): eight attacks, a live MCP session and the evaluation results |
 | How it is built | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Limits, honestly | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) |
 
@@ -47,7 +47,7 @@ Eight tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `prev
 
 | Feature | State |
 |---|---|
-| Accounts, profile, search, cart, orders with live stages, cancelling | Tested locally |
+| Accounts, profile, search, cart, orders with live stages, cancelling | Tested locally and, as a guest, on the live site |
 | Eight MCP tools and the evaluator token | Tested locally with three different clients |
 | Genie: several turns, one clear question when needed, preview, waits for yes | Tested locally with the real AI |
 | Allergies, diet, spending limits, second question above ₹2,000, hidden instructions | Tested locally |
@@ -84,7 +84,7 @@ npm run eval:journeys    # the conversations
 ## Test it
 
 ```bash
-npm test                 # 276 tests, no AI and no key needed
+npm test                 # 277 tests, no AI and no key needed
 npm run typecheck
 npm run test:e2e         # five browser scripts; needs the Playwright CLI and Bash
 ```
