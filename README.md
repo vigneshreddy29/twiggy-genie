@@ -7,9 +7,9 @@
 Order food by chatting in English or Hinglish. The AI suggests, but only code decides what is safe, what fits your budget, and when an order is placed.
 
 [![checks](https://github.com/vigneshreddy29/twiggy-genie/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vigneshreddy29/twiggy-genie/actions/workflows/ci.yml)
-[![Node 22.18 or newer](https://img.shields.io/badge/Node-22.18%2B-205B46)](package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-205B46)](tsconfig.json)
-[![MCP server with eight tools](https://img.shields.io/badge/MCP-8_tools-205B46)](docs/MCP.md)
+[![Node 22.18 or newer](docs/assets/badge-node.svg)](package.json)
+[![TypeScript](docs/assets/badge-typescript.svg)](tsconfig.json)
+[![MCP server with eight tools](docs/assets/badge-mcp.svg)](docs/MCP.md)
 
 **[Open the live app](https://site--twiggy-genie--l2jnh8xfbrn9.code.run)** &nbsp;|&nbsp; **[Try to break it](https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge)** &nbsp;|&nbsp; [Quick start](#quick-start) &nbsp;|&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;|&nbsp; [Evaluation](docs/EVALUATION.md)
 
