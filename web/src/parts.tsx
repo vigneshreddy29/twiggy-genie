@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, DIETS, api, nice, rupees } from './api.ts';
 import type { Place } from './location.ts';
-import { PHOTOS } from './photos.ts';
+import { pictureOf } from './photos.ts';
 
 export const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: 'This page had a problem. Reload it and try again.' }));
 
@@ -34,10 +34,10 @@ export function VegMark({ type }: { type: string }) {
   return <span className={`vegmark ${type}`} role="img" aria-label={type === 'veg' ? 'Vegetarian' : type === 'egg' ? 'Contains egg' : 'Non-vegetarian'} />;
 }
 /** An example picture of this kind of dish, not of the restaurant's own plate. The app says so wherever pictures appear. */
-export function Photo({ name }: { name: string }) {
-  const kind = name.replace(/ \((?:Regular|Large|Combo|Special)\)$/, '');
-  const photo = PHOTOS[kind];
-  return photo ? <img className="photo" src={`/dishes/${photo.file}`} alt="" width="320" height="240" loading="lazy" decoding="async" /> : <span className="photo none" aria-hidden="true">{kind[0]}</span>;
+export function Photo({ name, id }: { name: string; id?: string }) {
+  const photo = pictureOf(name, id);
+  const [failed, setFailed] = useState('');
+  return photo && failed !== photo.file ? <img onError={() => setFailed(photo.file)} className="photo" src={`/dishes/${photo.file}`} alt="" width="320" height="240" loading="lazy" decoding="async" /> : <span className="photo none" aria-hidden="true">{name[0]}</span>;
 }
 
 /** Adds a dish. If the cart holds another restaurant's food, the person decides here whether to start again. */
@@ -54,6 +54,7 @@ export function AddButton({ dish, refresh, label = 'Add' }: { dish: { dish_id: s
   };
   return <div className="add">
     <button type="button" className="secondary" disabled={state === 'busy'} onClick={() => void add()} aria-label={`${label} ${dish.name}`}>{state === 'busy' ? 'Adding' : state === 'added' ? 'Added' : label}</button>
+    <span className="sr" role="status">{state === 'added' ? `${dish.name} is in your cart` : ''}</span>
     {error && <div className="problem" role="alert"><p>{error.message}</p>
       {error.offersNewCart && <><button type="button" onClick={() => void add(true)}>Empty the cart and add this</button><button type="button" onClick={() => setError(null)}>Keep my cart</button></>}</div>}
   </div>;
@@ -62,7 +63,7 @@ export function AddButton({ dish, refresh, label = 'Add' }: { dish: { dish_id: s
 export function Dish({ dish, refresh, first, children }: { dish: any; refresh?: () => Promise<unknown>; first?: boolean; children?: ReactNode }) {
   const blocked = dish.can_order === false;
   return <li className={`dish${blocked ? ' blocked' : ''}${first ? ' first' : ''}`}>
-    <Photo name={dish.name} />
+    <Photo name={dish.name} id={dish.dish_id} />
     <div className="grow">
       <h4><VegMark type={dish.veg_type} />{dish.name}</h4>
       {dish.restaurant_name && <p className="from">{dish.restaurant_name}</p>}

@@ -4,16 +4,15 @@ import { asError, type Choices, DietAndAllergies, Dish, Photo, Problem } from '.
 import { Checks, STAMP } from './Order.tsx';
 import { type Asked, Evidence, Reading, Recovery, Rule } from './Rules.tsx';
 import { CityField, keptCity } from './Location.tsx';
-import { PHOTOS } from './photos.ts';
+import { asSearch, FILTERS, type Start } from './cravings.ts';
+import { MORE, PHOTOS, varied } from './photos.ts';
 import { UsualSetting } from './Usual.tsx';
 
-const FILTERS: [name: string, filter: object][] = [['Vegetarian', { veg_only: true }], ['Up to ₹200', { max_price: 200 }], ['Within 30 minutes', { max_eta_minutes: 30 }], ['Spicy', { min_spice: 3 }]];
-
 /** Works without any AI. */
-export function Menu({ refresh, version, active }: { refresh: () => Promise<unknown>; version: number; active: any[] }) {
-  const [query, setQuery] = useState('');
-  const [asked, setAsked] = useState('');
-  const [on, setOn] = useState<string[]>([]);
+export function Menu({ start, refresh, version, active }: { start: Start; refresh: () => Promise<unknown>; version: number; active: any[] }) {
+  const [query, setQuery] = useState(start.query ?? '');
+  const [asked, setAsked] = useState(start.query ?? '');
+  const [on, setOn] = useState<string[]>(start.on ?? []);
   const [result, setResult] = useState<any>(null);
   const [menu, setMenu] = useState<any>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -21,7 +20,7 @@ export function Menu({ refresh, version, active }: { refresh: () => Promise<unkn
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let current = true; setError(null); setLoading(true);
-    api('POST', '/search', { ...(asked && { query: asked }), ...Object.assign({}, ...FILTERS.filter(([n]) => on.includes(n)).map(([, f]) => f)), limit: 20 })
+    api('POST', '/search', asSearch({ query: asked, on }))
       .then((r) => { if (current) { setResult(r); setLoading(false); } }, (e) => { if (current) { setError(asError(e)); setLoading(false); } });
     return () => { current = false; };
   }, [asked, on, version, tries]);
@@ -35,12 +34,12 @@ export function Menu({ refresh, version, active }: { refresh: () => Promise<unkn
       <input id="find" type="search" maxLength={100} value={query} onChange={(e) => { setQuery(e.target.value); if (!e.target.value) setAsked(''); }} placeholder="Dish, cuisine or restaurant" /><button type="submit" className="primary">Search</button></form>
     <div className="filters" role="group" aria-label="Limits">{FILTERS.map(([n]) => <button key={n} type="button" aria-pressed={on.includes(n)} onClick={() => setOn(on.includes(n) ? on.filter((x) => x !== n) : [...on, n])}>{n}</button>)}</div>
     <Problem error={error} retry={() => setTries(tries + 1)} />
-    {!result && !error && <p role="status">Loading restaurants</p>}
+    {!result && !error && <><p className="sr" role="status">Loading restaurants</p><div className="blank" aria-hidden="true"><i /><ul className="dishes shelf">{[1, 2, 3].map((n) => <li key={n} className="dish"><span className="photo" /><i /><i /></li>)}</ul></div></>}
     {result && <div className={loading ? 'results loading' : 'results'} aria-busy={loading}>
       <Reading asked={wanted} active={active} />
       {result.total > 0 ? <p role="status" className="muted">{result.total} open {result.total === 1 ? 'restaurant has' : 'restaurants have'} dishes that fit.</p> : <Recovery found={result} asked={wanted} active={active} refresh={refresh} />}
       {result.restaurants.map((r: any) => <article key={r.restaurant_id} className="place"><header><div><h2>{r.name}</h2><p className="muted">{r.cuisine}, rated {r.rating}, from {r.eta_minutes} min</p></div><button type="button" className="link" onClick={() => void open(r.restaurant_id)}>Whole menu<span className="sr"> of {r.name}</span></button></header>
-        <ul className="dishes shelf">{r.dishes.slice(0, 3).map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh}>{d.dish_id === result.ranking.first_dish_id && <Evidence dish={d} asked={wanted} active={active} why={result.ranking.why_first} />}</Dish>)}</ul></article>)}
+        <ul className="dishes shelf">{varied<any>(r.dishes, 3).map((d: any) => <Dish key={d.dish_id} dish={d} refresh={refresh}>{d.dish_id === result.ranking.first_dish_id && <Evidence dish={d} asked={wanted} active={active} why={result.ranking.why_first} />}</Dish>)}</ul></article>)}
       <Credits />
     </div>}
   </section>;
@@ -48,10 +47,10 @@ export function Menu({ refresh, version, active }: { refresh: () => Promise<unkn
 
 /** The pictures' licences ask for the author's name. */
 function Credits() {
-  const list = Object.entries(PHOTOS);
+  const list = [...Object.entries(PHOTOS), ...Object.entries(MORE)];
   if (!list.length) return null;
   return <details className="credits"><summary>About the pictures</summary><p>They show this kind of dish, not the restaurant’s own plate. From Wikimedia Commons, cropped and resized.</p>
-    <ul>{list.map(([dish, p]) => <li key={dish}><a href={p.page} rel="noreferrer">{dish}</a>, {p.author}, {p.licence}</li>)}</ul></details>;
+    <ul>{list.map(([dish, p]) => <li key={p.file}><a href={p.page} rel="noreferrer">{dish}</a>, {p.author}, {p.licence}</li>)}</ul></details>;
 }
 
 export function Account({ user, choices, onSaved, onLogout }: { user: any; choices: Choices; onSaved: () => Promise<void>; onLogout: () => void }) {
@@ -102,7 +101,7 @@ export function Receipts({ version }: { version: number }) {
     <ul className="receipts">{list?.map((r) => <li key={r.receipt_id}><button type="button" aria-expanded={open?.receipt_id === r.receipt_id}
       onClick={() => { if (open?.receipt_id === r.receipt_id) setOpen(null); else api('GET', `/receipts/${r.receipt_id}`).then(setOpen, (e) => setError(asError(e))); }}>
       <b>{DID[r.operation]}</b><span className={`outcome ${r.outcome}`}>{r.outcome === 'awaiting_confirmation' ? 'Shown for approval' : STAMP[r.outcome]}</span><span className="muted">{new Date(r.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.total ? `, cart ${rupees(r.total)}` : ''}</span>{r.reason && <span className="reason">{r.reason}</span>}</button>
-      {open?.receipt_id === r.receipt_id && <Checks receipt={open} />}</li>)}</ul>
+      {open?.receipt_id === r.receipt_id && <>{open.commercial?.restaurant_name && <p>{open.commercial.restaurant_name}{open.commercial.lines.length > 0 && `, ${open.commercial.lines.reduce((n: number, l: any) => n + l.quantity, 0)} items, ${rupees(open.commercial.total)}`}{r.order_id && <>. Order <code>{r.order_id}</code></>}</p>}<Checks receipt={open} /></>}</li>)}</ul>
   </section>;
 }
 

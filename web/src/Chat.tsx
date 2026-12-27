@@ -4,6 +4,8 @@ import { asError, Dish, Photo, Problem } from './parts.tsx';
 import { type Asked, Evidence, merged, Reading, Recovery, Rule } from './Rules.tsx';
 import { STAGE_WORDS } from './Order.tsx';
 import { Usual } from './Usual.tsx';
+import { cravings, greeting, type Start } from './cravings.ts';
+import { Surprise } from './Surprise.tsx';
 
 export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; doing?: string; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean; /** Which step of which order a news line tells. */ news?: string; /** An old answer whose ways out no longer apply. */ closed?: boolean }
 export const orderNews = (n: { order_id: string; restaurant_name: string; status: string }): Line => ({ who: 'news', news: `${n.order_id}:${n.status}`, text: `Order ${n.order_id} from ${n.restaurant_name}: ${STAGE_WORDS[n.status]!.toLowerCase()}.` });
@@ -22,14 +24,13 @@ export function restored(c: { history: any[]; news?: any[]; offers_open?: boolea
 const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', get_menu: 'Read a menu', add_to_cart: 'Changed the cart', view_cart: 'Looked at the cart', preview_order: 'Prepared a preview', place_order: 'Placed the order', track_order: 'Checked the order', cancel_order: 'Cancelled the order' };
 const DOING: Record<string, string> = { search_restaurants: 'Searching dishes', get_menu: 'Reading a menu', add_to_cart: 'Changing the cart', view_cart: 'Looking at the cart', preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order' };
 /** Each city serves different food, so only suggest what an open restaurant there really has. */
-const ideas = (city: string): [say: string, picture: string][] => [
-  ['Something spicy and veg under 300', 'Kadai Paneer'],
-  city === 'Delhi' ? ['Order one chole bhature', 'Chole Bhature'] : ['Order one idli sambar', 'Idli Sambar'],
-  ['Chennai', 'Hyderabad'].includes(city) ? ['No peanuts, show me biryani', 'Hyderabadi Chicken Biryani'] : ['No peanuts, show me pani puri', 'Pani Puri'],
-  ['Bengaluru', 'Delhi', 'Pune'].includes(city) ? ['Show me something sweet', 'Gulab Jamun'] : ['Show me a veg thali', 'Veg Thali (Coastal)'],
+const ideas = (city: string): string[] => [
+  'Something spicy and veg under 300',
+  city === 'Delhi' ? 'Order one chole bhature' : 'Order one idli sambar',
+  ['Chennai', 'Hyderabad'].includes(city) ? 'No peanuts, show me biryani' : 'No peanuts, show me pani puri',
 ];
 
-export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, version, refresh, onPreview, onReview, name, city, active }: { busy: boolean; setBusy: (b: boolean) => void; version: number; name: string; city: string; active: any[]; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<any>; onPreview: (p: any) => void; onReview?: () => void }) {
+export function Chat({ onMenu, lines, setLines, waiting, setWaiting, busy, setBusy, version, refresh, onPreview, onReview, name, city, active }: { /** Opens the menu at a craving. */ onMenu: (from: Start) => void; busy: boolean; setBusy: (b: boolean) => void; version: number; name: string; city: string; active: any[]; lines: Line[]; setLines: (f: (l: Line[]) => Line[]) => void; waiting: boolean; setWaiting: (w: boolean) => void; refresh: () => Promise<any>; onPreview: (p: any) => void; onReview?: () => void }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<{ error: ApiError; message: string } | null>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -87,12 +88,15 @@ export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, vers
   </form>;
 
   if (!lines.length) return <section className="chat fresh" aria-label="Chat with Genie">
-    <h1>What would you like to eat{name && `, ${name}`}?</h1>
-    <p>Say it your way, in English or Hinglish. Genie finds dishes that fit your rules, and nothing is ordered until you approve it.</p>
+    <h1><span>{greeting(new Date().getHours())}{name && `, ${name}`}</span> What are you craving today?</h1>
+    <p className="lead">Tell me in English or Hinglish. I find dishes that fit your rules, and nothing is ordered until you approve it.</p>
     {rulesNow}
     {form}
+    <ul className="ideas" aria-label="Ask Genie for example">{ideas(city).map((t) => <li key={t}><button type="button" onClick={() => void send(t)}>{t}</button></li>)}</ul>
     <Usual refresh={refresh} version={version} />
-    <ul className="ideas">{ideas(city).map(([t, picture]) => <li key={t}><button type="button" onClick={() => void send(t)}><Photo name={picture} /><span>{t}</span></button></li>)}</ul>
+    <h2>Or start from a craving</h2>
+    <ul className="cravings">{cravings(city).map(({ label, picture, ...from }) => <li key={label}><button type="button" onClick={() => onMenu(from)}><Photo name={picture} /><span>{label}</span></button></li>)}</ul>
+    <Surprise key={city} refresh={refresh} active={active} />
   </section>;
 
   return <section className="chat" aria-label="Chat with Genie">

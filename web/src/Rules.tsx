@@ -116,7 +116,7 @@ function Change({ c, asked, active, refresh, closed }: { c: any; asked: Asked[];
     setState('busy'); setError(null);
     try { await api('POST', '/cart', { dish_id: c.dish.dish_id, ...raise, ...(fresh && { start_new_cart: true }) }); await refresh(); setState('done'); } catch (e) { setError(asError(e)); setState('idle'); }
   };
-  return <article className="change"><Photo name={c.dish.name} />
+  return <article className="change"><Photo name={c.dish.name} id={c.dish.dish_id} />
     <div className="grow"><h4>{c.dish.name}</h4><p className="muted">{c.dish.restaurant_name}, {rupees(c.dish.price)}, about {c.dish.eta_minutes} min</p>
       <p className="trade"><s>{limit.words(c.from)}</s> <span aria-hidden="true">to</span><span className="sr">would become</span> <b>{c.change === 'cuisine' ? c.to.split(', ')[0] : limit.words(c.to)}</b> <span className="impact">{c.impact}</span></p>
       {stays.length > 0 && <div className="stays"><span className="label">Stays the same</span><ul>{stays.map((r) => <li key={r.type + r.value}><Rule {...r} /></li>)}</ul></div>}

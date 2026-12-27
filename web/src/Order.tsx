@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { type ApiError, api, rupees } from './api.ts';
-import { asError, Photo, Problem } from './parts.tsx';
+import { asError, Photo, Problem, VegMark } from './parts.tsx';
 import { Ledger, merged, Rule } from './Rules.tsx';
 import { Usual } from './Usual.tsx';
 
@@ -54,7 +54,7 @@ export function Checkout({ cart, onCart, preview, status, active, refresh, onAga
     {stranded ? <div className="invalid" role="alert"><p><b>You changed the delivery city to {cart.deliver_to}.</b> {cart.restaurant_name} is in {cart.restaurant_city} and cannot deliver there, so this order can no longer be approved.</p><button type="button" className="primary" onClick={onCart}>See your options</button></div> : old && <div className="invalid" role="alert"><p><b>{now === 'stale' ? 'Your order changed after this preview.' : 'This preview is more than 10 minutes old.'}</b> It can no longer be approved. Check the order again to see the current items, price and rules.</p><button type="button" className="primary" disabled={busy} onClick={() => void run(onAgain)}>{busy ? 'Checking' : 'Check the order again'}</button></div>}
     <div className="checkout-items" aria-disabled={old}>
       <h2>{preview.restaurant_name}</h2>
-      <ul>{preview.items.map((i: any) => <li key={i.dish_id}><Photo name={i.name} /><span className="grow"><b>{i.name}</b><span className="muted">{i.quantity} × {rupees(i.price)}</span></span><span>{rupees(i.price * i.quantity)}</span></li>)}</ul>
+      <ul>{preview.items.map((i: any) => <li key={i.dish_id}><Photo name={i.name} id={i.dish_id} /><span className="grow"><b>{i.veg_type && <VegMark type={i.veg_type} />}{i.name}</b><span className="muted">{rupees(i.price)} × {i.quantity}</span></span><span className="money">{rupees(i.price * i.quantity)}</span></li>)}</ul>
       {preview.group && <><h2>Who gets what</h2><People list={preview.group.assignments} /></>}
       <dl><div><dt>Deliver to</dt><dd>{preview.address} <button type="button" className="link" onClick={onProfile}>Change</button></dd></div><div><dt>Arrives in</dt><dd>About {preview.eta_minutes} minutes</dd></div></dl>
       <dl className="price"><div><dt>Food</dt><dd>{rupees(preview.total)}</dd></div><div><dt>Delivery fee and tax</dt><dd>None in this demo</dd></div><div className="sum"><dt>To pay</dt><dd>{rupees(preview.total)}</dd></div></dl>
@@ -82,16 +82,21 @@ export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMen
   const moving = order && !['DELIVERED', 'CANCELLED'].includes(order.status);
   const now = preview && status.receipt?.now;
   const stranded = !cart.deliverable;
+  const count = cart.items.reduce((n: number, i: any) => n + i.quantity, 0);
+  const limit = cart.limits?.max_total as number | null | undefined;
+  // With nothing in the cart, the order on its way is what the person came to see.
+  const orderFirst = moving && !cart.items.length;
   return <div className="ticket">
     <Ledger active={rules.active} refresh={refresh} onEditProfile={onProfile} />
-    <section className="food" aria-busy={busy} aria-label="Cart"><h2>{cart.items.length ? cart.restaurant_name : 'Your order'}</h2>
+    {orderFirst && <Tracking order={order} refresh={refresh} />}
+    <section className="food" aria-busy={busy} aria-label="Cart"><h2>{cart.items.length ? cart.restaurant_name : 'Your cart'}</h2>
       {!cart.items.length ? <p className="muted">Nothing here yet. Ask Genie, or <button type="button" className="link" onClick={onMenu}>browse the menu</button>.</p> : null}
       {!cart.items.length ? usual !== undefined && <Usual refresh={refresh} version={usual} /> : <>
-        <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><span className="grow">{i.name}<span className="muted">{rupees(i.price)} each</span></span>
-          {cart.group || stranded ? <span>× {i.quantity}</span> : <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite" key={i.quantity}>{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}
-          <span className="money">{rupees(i.line_total)}</span></li>)}</ul>
+        <ul className="items">{cart.items.map((i: any) => <li key={i.dish_id}><span className="grow"><VegMark type={i.veg_type} />{i.name}</span><span className="money">{rupees(i.line_total)}</span>
+          <span className="muted">{rupees(i.price)} × {i.quantity}</span>{!cart.group && !stranded && <span className="stepper"><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity - 1)} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`}>−</button><span aria-live="polite" key={i.quantity}>{i.quantity}</span><button type="button" disabled={busy} onClick={() => void set(i.dish_id, i.quantity + 1)} aria-label={`One more ${i.name}`}>+</button></span>}</li>)}</ul>
         {cart.group && <><People list={cart.group.assignments} />{!cart.group.up_to_date && <p className="reason">Someone changed their entry. Choose dishes again on the group page.</p>}</>}
-        <p className="total"><span>Total{!stranded && <span className="muted">about {cart.eta_minutes} min</span>}</span><b key={cart.total}>{rupees(cart.total)}</b></p>
+        <p className="total"><span>Total<span className="muted">{count} {count === 1 ? 'item' : 'items'}{!stranded && `, about ${cart.eta_minutes} min`}</span></span><b key={cart.total}>{rupees(cart.total)}</b></p>
+        {limit && <p className={cart.total > limit ? 'reason' : 'muted'}>{cart.total > limit ? `${rupees(cart.total - limit)} over your ${rupees(limit)} limit` : `${rupees(limit - cart.total)} left of your ${rupees(limit)} limit`}</p>}
         <Problem error={error} />
         {stranded ? <div className="caution" role="status"><p><b>{cart.restaurant_name} is in {cart.restaurant_city}</b> and cannot deliver to {cart.deliver_to}. Nothing here can be ordered.</p>
           <button type="button" className="primary wide" disabled={busy} onClick={() => void run(async () => { await api('DELETE', '/cart'); await refresh(); onMenu(); })}>Start again in {cart.deliver_to}</button>
@@ -101,29 +106,38 @@ export function Ticket({ data, preview, status, refresh, onReview, onOpen, onMen
         <button type="button" className="link" disabled={busy} onClick={() => void run(async () => { await api('DELETE', '/cart'); await refresh(); })}>Empty cart</button></>}
       </>}
     </section>
-    {order && (moving || !cart.items.length) && <Tracking order={order} refresh={refresh} />}
+    {order && !orderFirst && (moving || !cart.items.length) && <Tracking order={order} refresh={refresh} />}
   </div>;
 }
 
 const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 export const STAGE_WORDS: Record<string, string> = { PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'Out for delivery', DELIVERED: 'Delivered', CANCELLED: 'Cancelled' };
+/** The heading says the step the order has really reached. */
+const REACHED: Record<string, string> = { PLACED: 'Order placed', ACCEPTED: 'Order accepted', PREPARING: 'Being prepared', OUT_FOR_DELIVERY: 'Out for delivery' };
 export function Tracking({ order, refresh, full }: { order: any; refresh: () => Promise<unknown>; full?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [receipt, setReceipt] = useState<any>(null);
   useEffect(() => { setReceipt(null); if (full && order.receipt_id) api('GET', `/receipts/${order.receipt_id}`).then(setReceipt, () => {}); }, [order.receipt_id, full]);
+  // The approval button was at the bottom of the review, and this page must start with the status.
+  useLayoutEffect(() => { if (full) window.scrollTo(0, 0); }, [full]);
   const reached = new Map<string, string>(order.history.map((h: any) => [h.status, h.at]));
   const cancel = async () => { setError(null); try { await api('POST', `/orders/${order.order_id}/cancel`); } catch (e) { setError(asError(e)); } setAsking(false); await refresh(); };
   const cancelled = order.status === 'CANCELLED';
   const Title = full ? 'h1' : 'h2';
-  return <section className={full ? 'tracking full' : 'tracking'} aria-label="Order status"><Title>{cancelled ? 'Order cancelled' : order.status === 'DELIVERED' ? 'Delivered' : full ? `${STAGE_WORDS[order.status]} by ${order.restaurant_name}`.replace('Out for delivery by', 'Out for delivery from').replace('Placed by', 'Order placed with').replace('Preparing by', 'Being prepared by') : 'On its way'}</Title>
-    <p>{order.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')}{!full && ` from ${order.restaurant_name}`}, {rupees(order.total)}</p>
+  return <section className={full ? 'tracking full' : 'tracking'} aria-label="Order status"><Title>{cancelled ? 'Order cancelled' : order.status === 'DELIVERED' ? 'Delivered' : full ? `${STAGE_WORDS[order.status]} by ${order.restaurant_name}`.replace('Out for delivery by', 'Out for delivery from').replace('Placed by', 'Order placed with').replace('Preparing by', 'Being prepared by') : REACHED[order.status]}</Title>
     <ol className="stages">{(cancelled ? [...STAGES.filter((s) => reached.has(s)), 'CANCELLED'] : STAGES).map((s) => <li key={s} className={`${reached.has(s) ? 'done' : ''}${s === 'CANCELLED' ? ' stopped' : ''}`} aria-current={s === order.status ? 'step' : undefined}><span>{STAGE_WORDS[s]}</span>{reached.has(s) && <time>{clock(reached.get(s)!)}</time>}</li>)}</ol>
+    <div className="order-parts"><div className="ordered">
+    {full ? <h2>{cancelled || order.status === 'DELIVERED' ? order.restaurant_name : 'What you ordered'}</h2> : <h3>{order.restaurant_name}</h3>}
+    <ul className="items">{order.items.map((i: any) => <li key={i.dish_id}><span className="grow">{i.quantity} × {i.name}</span><span className="money">{rupees(i.price * i.quantity)}</span>{i.quantity > 1 && <span className="muted">{rupees(i.price)} each</span>}</li>)}</ul>
+    <p className="total"><span>Total</span><b>{rupees(order.total)}</b></p>
+    {full && <dl><div><dt>Placed</dt><dd>{new Date(order.history[0].at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</dd></div>
+      <div><dt>Deliver to</dt><dd>{order.address}</dd></div>{!cancelled && order.status !== 'DELIVERED' && <div><dt>Estimate when ordered</dt><dd>About {order.eta_minutes} minutes</dd></div>}</dl>}
     {order.assignments && <People list={order.assignments} />}
     <p className="muted">Order <code>{order.order_id}</code>. Delivery is simulated and runs faster than a real one.</p>
-    {receipt && <div className="decision"><p className="status"><span>Decision</span><b>{STAMP[receipt.outcome]}</b></p><Checks receipt={receipt} open /></div>}
     <Problem error={error} />
     {(order.status === 'PLACED' || order.status === 'ACCEPTED') && (asking ? <p className="ask">Cancel this order? <button type="button" onClick={() => void cancel()}>Cancel order</button><button type="button" onClick={() => setAsking(false)}>Keep it</button></p>
-      : <button type="button" className="link" onClick={() => setAsking(true)}>Cancel order</button>)}
+      : <button type="button" className="link" onClick={() => setAsking(true)}>Cancel order</button>)}</div>
+    {receipt && <div className="decision"><p className="status"><span>Decision</span><b>{STAMP[receipt.outcome]}</b></p><Checks receipt={receipt} open /></div>}</div>
   </section>;
 }

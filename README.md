@@ -85,7 +85,7 @@ npm run eval:journeys    # the conversations
 ## Test it
 
 ```bash
-npm test                 # 310 tests, no AI and no key needed
+npm test                 # 321 tests, no AI and no key needed
 npm run typecheck
 npm run test:e2e         # six browser scripts; needs the Playwright CLI and Bash
 ```
