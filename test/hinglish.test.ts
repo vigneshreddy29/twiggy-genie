@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { allergensIn, dietIn, isYes, wantsToOrder } from '../src/agent.ts';
 import type { Db } from '../src/db.ts';
 import { understand } from '../src/query.ts';
+import { speaksHinglish } from '../src/speech.ts';
+import { catalogue } from '../src/catalogue.ts';
+import { readFileSync } from 'node:fs';
 import { searchRestaurants as search } from '../src/search.ts';
 import { person, testDb } from './helpers.ts';
 
@@ -66,4 +69,10 @@ test('searches: words, limits and spice mean the same in both languages', async 
   assert.ok(limited.restaurants.length);
   for (const r of limited.restaurants) for (const d of r.dishes) assert.ok(d.price <= 350);
   assert.deepEqual(search(user, { query: 'dosa 350 ke andar', max_price: 300 }).restaurants, search(user, { query: 'dosa', max_price: 300 }).restaurants, 'an explicit limit wins');
+});
+test('the language is told apart by Hindi words, never by the name of a dish or restaurant', () => {
+  for (const m of ['Ek idli sambar order kar do, 300 ke andar. Pehle total dikhao.', 'kuch teekha chahiye', 'haan', 'mujhe dosa mangwa do', 'mera usual', 'isko hata do', 'nahi', '200 ke andar spicy veg']) assert.equal(speaksHinglish(m), true, m);
+  const official = (JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url), 'utf8')) as { text: string }[]).map((i) => i.text);
+  for (const m of [...official, ...catalogue.dishes.map((d) => d.name), ...catalogue.restaurants.map((r) => r.name), 'do it', 'Yes', 'No, not now', 'Is the paneer hot?', 'Order pani puri and pav bhaji for the two of us'])
+    assert.equal(speaksHinglish(m), false, m);
 });

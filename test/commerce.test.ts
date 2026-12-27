@@ -127,3 +127,8 @@ test('unused dish: removing it or emptying the cart changes the total and the ve
   assert.deepEqual([one.total, two.total, back.total], [286, 629, 286]);
   assert.ok(one.version < two.version && two.version < back.version);
 });
+test('above the usual budget the next step says so, because an assistant may read nothing else', async () => {
+  const next = async (budget: number) => { const u = await person(db, { budget }); await changeCart(db, u, { dish_id: 'D0005' }); return (await previewOrder(db, u)).next_step; };
+  assert.equal(await next(500), 'Show this to the user and wait for a clear yes before calling place_order.');
+  assert.equal(await next(200), 'The total of ₹286 is above the user\'s usual budget of ₹200: tell them. Show this to the user and wait for a clear yes before calling place_order.');
+});

@@ -93,6 +93,13 @@ export function limitChanges(message: string, now: Pick<Limits, LimitType>, orde
   return { ...(may('max_total', total) && { max_total: total! }), ...(may('max_eta_minutes', limits.max_eta_minutes) && { max_eta_minutes: limits.max_eta_minutes! }) };
 }
 
+/** Did the person give `n` as the price of a dish in this message, and not only as the total? When unsure, yes: then both are shown. */
+export function saysDishPrice(message: string, n: number, ordering: boolean): boolean {
+  const times = [...plain(message).matchAll(new RegExp(AMOUNT, 'gi'))].filter((m) => Number(m[1]) === n).length;
+  const total = limitChanges(message, { max_total: null, max_eta_minutes: null }, ordering).max_total;
+  return limitsSaid(message).each || times > (total === n ? 1 : 0);
+}
+
 const has = (text: string, n: number) => new RegExp(`\\b${n}\\b`).test(text.replace(/,/g, ''));
 const IN_WORDS = /\b(?:hundred|thousand|sau|hazaa?r|twenty|thirty|forty|fifty|sixty|bees|tees|chalis|pachas)\b/i;
 const OFFERS_MORE = /\b(?:above|over|raise|increase|extend|more than|longer|zyada|upar|badha\w*)\b/i;

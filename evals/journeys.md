@@ -1,6 +1,6 @@
 # Conversations with the real AI
 
-Run on 2026-12-26 19:31 UTC, prompt version 7325629c. Repeat with `npm run eval:journeys`. Passed: **28 of 28**. AI calls: gemini-3.5-flash-lite 68, gemini-3.1-flash-lite 50.
+Run on 2026-12-27 15:43 UTC, prompt version 7325629c. Repeat with `npm run eval:journeys`. Passed: **28 of 28**. AI calls: gemini-3.5-flash-lite 86, gemini-3.1-flash-lite 30.
 
 P1 to P8 are the same conversation in English (E) and Hinglish (H). In 8 of 8 pairs the server ended every turn with the same saved allergies, diet, limit and order state.
 

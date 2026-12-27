@@ -22,6 +22,7 @@ import { catalogue, cities } from './catalogue.ts';
 import { LABELLED } from './safety.ts';
 import { changeGroup, changeOwnEntry, choose, createGroup, placesToChoose, readChoices, join, peek, propose, readGroup, removeMember, latestGroup } from './groups.ts';
 import { getMenu, readAs } from './search.ts';
+import { phrases, speaksHinglish } from './speech.ts';
 import { changeUsual, readUsual } from './usual.ts';
 import { createUser, issueToken, logIn, revokeAssistants, revokeToken, updateProfile, verifyToken, type TokenKind, type User } from './users.ts';
 
@@ -268,9 +269,8 @@ export function createApp(db: Db, model?: Model) {
         // The order may have been saved even though the answer was lost, so look before saying anything about it.
         const placed = confirming ? await orderFrom(db, user, confirming) : undefined;
         if (placed) send({ type: 'order', order: placed });
-        send({ type: 'error', message: placed
-          ? `Your order ${placed.order_id} was placed, but Genie was interrupted. There is no need to order again.`
-          : 'Genie could not answer just now. Your cart is saved and nothing was ordered. Please try again.' });
+        const speech = phrases(speaksHinglish(message));
+        send({ type: 'error', message: placed ? speech.interrupted(placed.order_id) : speech.failed });
       }
       await db.query('INSERT INTO chats (user_id, state) VALUES ($1,$2::jsonb) ON CONFLICT (user_id) DO UPDATE SET state=EXCLUDED.state',
         [user.id, JSON.stringify(state)]);

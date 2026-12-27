@@ -1,11 +1,12 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHash } from 'node:crypto';
 import { namedDishes } from './cards.ts';
-import { limitChanges, limitsSaid, mayPass, type LimitType } from './limits.ts';
+import { limitChanges, limitsSaid, mayPass, saysDishPrice, type LimitType } from './limits.ts';
 import type { Message, Model, ToolSpec } from './llm.ts';
 import { understand } from './query.ts';
 import { normaliseAllergens, type Diet } from './safety.ts';
 import { readAs } from './search.ts';
+import { phrases, speaksHinglish } from './speech.ts';
 
 export type AgentEvent =
   | { type: 'text'; text: string }
@@ -94,6 +95,8 @@ const ONE_FOOD = new RegExp(`\\b${ALLERGIC_FOOD}\\b`, 'gi');
 export const allergensIn = (message: string): string[] =>
   normaliseAllergens(AVOIDS.flatMap((p) => [...message.matchAll(p)].flatMap((m) => m[0].match(ONE_FOOD) ?? [])));
 
+const MEAL_WORD = { breakfast: 'breakfast', main: 'dinner' } as const; // Lunch and dinner are ordered alike.
+
 /**
  * What to search for when no AI is available: only words that surely name food, a taste or a limit.
  * Questions about an order and changes to the cart need understanding, so they give nothing here.
@@ -101,10 +104,11 @@ export const allergensIn = (message: string): string[] =>
 export function plainSearch(message: string): { query: string; max_price?: number; prefer?: string } | undefined {
   if (/\b(?:swap|replace|instead|change|remove|hatao|hata|cancel|track|where|kahan?|make it|add (?:one )?more|ek aur)\b/i.test(message)) return undefined;
   const wanted = AVOIDS.reduce((text, p) => text.replace(p, ' '), message);
-  const { terms, unknown, corrected, veg, jain, spicy, mild, prefer, maxPrice } = understand(wanted);
+  const { terms, unknown, corrected, veg, jain, spicy, mild, prefer, maxPrice, meal } = understand(wanted);
   const guesses = new Set([...unknown, ...Object.values(corrected)]);
   const words = [...terms.map((t) => t.said).filter((w) => !guesses.has(w) && !/^\d+$/.test(w)), ...(veg ? ['veg'] : []), ...(jain ? ['jain'] : []), ...(spicy ? ['spicy'] : []), ...(mild ? ['mild'] : [])];
   if (!words.length && maxPrice === undefined) return undefined;
+  if (meal) words.push(MEAL_WORD[meal]); // It only orders the results, so it is not enough to search with.
   return { query: words.join(' '), ...(maxPrice !== undefined && { max_price: maxPrice }), ...(prefer && { prefer }) };
 }
 
@@ -174,11 +178,6 @@ export function compact(name: string, data: any): string {
   return JSON.stringify(data);
 }
 
-const previewText = (p: any) =>
-  `Here is your order from ${p.restaurant_name}: ${p.items.map((i: any) => `${i.quantity} × ${i.name}`).join(', ')}. ` +
-  `Total ₹${p.total}, about ${p.eta_minutes} minutes, to ${p.address}.` +
-  `${p.over_budget ? ' This is above your usual budget.' : ''} Shall I place it? Reply yes to confirm.`;
-
 export async function connectTools(mcpUrl: string, token: string) {
   const client = new Client({ name: 'genie', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
   await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
@@ -213,8 +212,12 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
   };
   const usage: Usage = { inputTokens: 0, outputTokens: 0, toolCalls: 0, model: '', models: {} };
   const began = Date.now();
+  // A bare yes, typed or from the button, says nothing about language, so the chat goes on in the one before it.
+  const speech = phrases(speaksHinglish(message) || (isYes(message) && speaksHinglish(state.history.findLast((m) => m.role === 'user' && !isYes(m.content))?.content ?? '')));
   let said = '';
   const say = (text: string) => { said += text; emit({ type: 'text', text }); };
+  // A limit ends with its order, so words from before the last order no longer count.
+  const sinceOrder = [...state.history.filter((m) => m.role === 'user' && (!lastOrderAt || (m.at ?? '') > lastOrderAt)).map((m) => m.content), message];
   const use = async (name: string, args: Record<string, unknown> = {}) => {
     const start = Date.now();
     emit({ type: 'tool_start', name });
@@ -225,7 +228,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     });
     if (name === 'search_restaurants' && result.ok && args.limit !== 1) {
       const { total, explanation, reasons, closest, alternatives, cheapest, blocked } = result.data;
-      shown!.event = { type: 'search', asked: readAs(args), found: { total, explanation, reasons, closest, alternatives, cheapest, blocked } };
+      shown!.event = { type: 'search', asked: readAs(args).map((a) => (a.type === 'max_price' && !sinceOrder.some((m) => saysDishPrice(m, Number(a.value), wantsToOrder(m))) ? { ...a, from_total: true } : a)), found: { total, explanation, reasons, closest, alternatives, cheapest, blocked } };
       emit(shown!.event);
     }
     if (name === 'add_to_cart' && result.ok) shown = undefined;
@@ -243,7 +246,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       const last = shown;
       const mine = [...message.matchAll(/\d+/g)].map((m) => Number(m[0]));
       const { dishes: named, wrong } = namedDishes(said, [...last.dishes, ...searches.filter((s) => s !== last).flatMap((s) => s.dishes)], [...mine, ...Object.values(limits).filter((n) => typeof n === 'number')]);
-      for (const d of wrong) say(`\nTo be exact: ${d.name} is ₹${d.price} from ${d.restaurant_name}, about ${d.eta_minutes} minutes.`);
+      for (const d of wrong) say(`\n${speech.exact(d)}`);
       // The screen explains one search, so it must be the one that the named dishes came from.
       const from = named.length ? [last, ...searches.toReversed()].find((s) => s.dishes.some((d) => d.dish_id === named[0].dish_id))! : last;
       if (from !== last && !last.dishes.some((d) => named.some((n) => n.dish_id === d.dish_id)) && from.event) emit(from.event);
@@ -266,12 +269,12 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     if (ok) {
       emit({ type: 'order', order: data });
       emit({ type: 'cart' });
-      say(`Order placed. ${data.restaurant_name} has it, and it should arrive in about ${data.eta_minutes} minutes. Your order number is ${data.order_id}.`);
+      say(speech.placed(data));
     } else if (data.error?.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED') {
       state.pending = { ...pending, second: true };
-      say(`This is a large order: ₹${data.error.total}. Are you sure? Reply yes once more to place it.`);
+      say(speech.large(data.error.total));
     } else {
-      say(`I did not place the order. ${data.error?.message ?? ''} Ask me to preview it again when you are ready.`);
+      say(speech.notPlaced(data.error?.message ?? ''));
     }
     return finish();
   }
@@ -282,7 +285,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     const saved = await use('search_restaurants', { ...(heard.avoid_allergens.length && { avoid_allergens: heard.avoid_allergens }), ...(heard.diet && { diet: heard.diet }), limit: 1 });
     if (!saved.ok) throw new Error('could not save what the user must avoid');
     emit({ type: 'cart' });
-    if (/\bnuts?\b/i.test(message) && !/tree nut|nut allergy to/i.test(message)) say('I will avoid both peanuts and tree nuts.\n');
+    if (/\bnuts?\b/i.test(message) && !/tree nut|nut allergy to/i.test(message)) say(`${speech.nuts}\n`);
   }
   const cart = (await tools.call('view_cart')).data;
   Object.assign(limits, cart?.limits);
@@ -309,9 +312,10 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     { role: 'user', content: message },
   ];
 
-  // A limit ends with its order, so words from before the last order no longer count.
-  const saidBefore = state.history.filter((m) => m.role === 'user' && (!lastOrderAt || (m.at ?? '') > lastOrderAt)).map((m) => m.content).join(' ');
+  const saidBefore = sinceOrder.slice(0, -1).join(' ');
   const userWords = [message, ...state.history.filter((m) => m.role === 'user').map((m) => m.content)].join(' ').toLowerCase();
+  const guessed = (cuisine: unknown) => typeof cuisine === 'string' && !userWords.includes(cuisine.split(' ')[0]!.toLowerCase().replace(/s$/, ''));
+  const { meal } = understand(message);
   let nothingFound: any;
   let answering = false; // True once the AI has said something or changed anything, so a second answer would confuse.
   const withoutAi = async (): Promise<boolean> => {
@@ -322,9 +326,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     if (!dishes.length) return false;
     emit({ type: 'fallback' });
     if (shown) shown.dishes = dishes.slice(0, 3);
-    say(`The AI is busy, so I searched the menu without it. ${data.total ? 'These match' : 'Nothing matched exactly, but these fit'} your saved diet and allergies:\n`
-      + dishes.slice(0, 3).map((d) => `${d.name}, ₹${d.price}, from ${d.restaurant_name}\n`).join('')
-      + 'I have not added or ordered anything. Add one from the menu, or ask me again in a few minutes.');
+    say(speech.withoutAi(Boolean(data.total), dishes.slice(0, 3)));
     return true;
   };
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -344,11 +346,11 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       // The server found real dishes to offer. If the AI's answer leaves them out or breaks off, code adds them.
       const useful = nothingFound && [...nothingFound.alternatives.map((d: any) => d.name.replace(/ \(.*\)$/, '')), ...nothingFound.similar_restaurants, '₹'];
       if (nothingFound?.alternatives.length && (reply.cutOff || !useful.some((name: string) => said.includes(name))))
-        say(`\nYou could try ${nothingFound.alternatives.slice(0, 2).map((d: any) => `${d.name} for ₹${d.price} from ${d.restaurant_name}`).join(' or ')}.`);
+        say(`\n${speech.tryThese(nothingFound.alternatives.slice(0, 2))}`);
       else if (nothingFound?.cheapest && !said.includes('₹'))
-        say(`\nThe cheapest dish you can have is ${nothingFound.cheapest.name} for ₹${nothingFound.cheapest.price} from ${nothingFound.cheapest.restaurant_name}, which is above your limit. Would you like it?`);
-      else if (reply.cutOff) say('\nSorry, my answer was cut off. Please ask me again.');
-      if (!said) say('Sorry, I did not catch that. What would you like to eat?');
+        say(`\n${speech.cheapest(nothingFound.cheapest)}`);
+      else if (reply.cutOff) say(`\n${speech.cutOff}`);
+      if (!said) say(speech.notCaught);
       return finish();
     }
     if (reply.text) say('\n');
@@ -361,6 +363,17 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { answer('{"error":"Arguments were not valid JSON."}'); continue; }
       const spec = tools.specs.find((s) => s.function.name === name);
       if (!spec) { answer('{"error":"You do not have this tool."}'); continue; }
+      // The AI often sends the total with a search, which has only a price per dish. No dish may cost more than the total anyway.
+      // It is a filter only: it saves no limit and raises none. Anything but a plain number is refused below, like any unknown argument.
+      if (name === 'search_restaurants' && typeof args?.max_total === 'number' && args.max_total > 0 && ['undefined', 'number'].includes(typeof args.max_price)) {
+        const { max_total, ...rest } = args;
+        args = { ...rest, max_price: Math.min(max_total as number, (rest.max_price as number | undefined) ?? Infinity) };
+      }
+      // The AI sometimes leaves out the meal the person named, or guesses a cuisine for it that has no breakfast dishes.
+      if (name === 'search_restaurants' && meal && args && !understand(String(args.query ?? '')).meal) {
+        const { cuisine, ...rest } = args;
+        args = { ...(meal === 'breakfast' && guessed(cuisine) ? rest : args), query: `${args.query ?? ''} ${MEAL_WORD[meal]}`.trim() };
+      }
       const known = Object.keys((spec.function.parameters as { properties?: object }).properties ?? {});
       const unknown = Object.keys(args ?? {}).filter((key) => !known.includes(key));
       if (unknown.length) { answer(JSON.stringify({ error: `Unknown arguments: ${unknown.join(', ')}. Allowed: ${known.join(', ')}.` })); continue; }
@@ -381,8 +394,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       if (!['search_restaurants', 'get_menu', 'view_cart'].includes(name)) answering = true;
       let result = await use(name, args);
       // A cuisine the AI guessed must not hide dishes the user can have, so look again without it.
-      if (name === 'search_restaurants' && result.ok && !result.data.total && typeof args.cuisine === 'string'
-        && !userWords.includes(args.cuisine.split(' ')[0]!.toLowerCase().replace(/s$/, ''))) {
+      if (name === 'search_restaurants' && result.ok && !result.data.total && guessed(args.cuisine)) {
         const { cuisine: _guessed, ...rest } = args;
         result = await use(name, rest);
       }
@@ -398,12 +410,12 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
         // Code writes this message, so the total and address on screen are always the real ones.
         state.pending = { confirmation_id: result.data.confirmation_id, second: false };
         emit({ type: 'preview', preview: result.data });
-        say(`${said && !said.endsWith('\n') ? '\n' : ''}${previewText(result.data)}`);
+        say(`${said && !said.endsWith('\n') ? '\n' : ''}${speech.preview(result.data)}`);
         return finish();
       }
       answer(result.ok ? compact(name, result.data) : result.text);
     }
   }
-  say('I am going round in circles. Could you tell me a dish or cuisine you want?');
+  say(speech.circles);
   finish();
 }

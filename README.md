@@ -6,8 +6,9 @@ An AI that spends your money can misunderstand you, forget your allergy, or be t
 
 | | |
 |---|---|
-| Live site | https://twiggy-genie-2iab.onrender.com (free hosting: after a quiet period the first visit can take about a minute; if an error shows, wait and reload) |
-| Try to break it | [https://twiggy-genie-2iab.onrender.com/judge](https://twiggy-genie-2iab.onrender.com/judge): eight attacks, a live MCP session and the evaluation results |
+| Live site | https://site--twiggy-genie--l2jnh8xfbrn9.code.run (free hosting in London; it does not sleep) |
+| Try to break it | [https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge](https://site--twiggy-genie--l2jnh8xfbrn9.code.run/judge): eight attacks, a live MCP session and the evaluation results |
+| MCP server | https://site--twiggy-genie--l2jnh8xfbrn9.code.run/mcp (needs a token: see [below](#connect-an-assistant-over-mcp)) |
 | How it is built | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Limits, honestly | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) |
 
@@ -47,14 +48,14 @@ Eight tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `prev
 
 | Feature | State |
 |---|---|
-| Accounts, profile, search, cart, orders with live stages, cancelling | Tested locally and, as a guest, on the live site |
-| Eight MCP tools and the evaluator token | Tested locally with three different clients |
-| Genie: several turns, one clear question when needed, preview, waits for yes | Tested locally with the real AI |
-| Allergies, diet, spending limits, second question above ₹2,000, hidden instructions | Tested locally |
+| Accounts by email or as a guest, profile, search, cart, orders with live stages, cancelling | Tested locally and on the live site |
+| Eight MCP tools and the evaluator token | Tested locally with three different clients, and on the live site with MCP Inspector |
+| Genie: several turns, one clear question when needed, preview, waits for yes | Tested with the real AI, in full locally and in a few conversations on the live site |
+| Allergies, diet, spending limits, second question above ₹2,000, hidden instructions | Tested locally and on the live site |
 | A receipt for every decision, and real alternatives when nothing fits | Tested locally |
-| Group orders by link, where friends choose their own dishes | Tested locally |
+| Group orders by link, where friends choose their own dishes | Tested locally and on the live site, in two separate browsers |
 | "Your usual?" from your own past orders, order news pushed into the chat | Tested locally with the real AI |
-| Hinglish | Tested locally with the real AI |
+| Hinglish | Tested with the real AI, in full locally and in one order on the live site |
 | Voice, suggestions by time of day | Not built |
 
 ## Measured with the real AI
@@ -67,12 +68,12 @@ All 40 official requests, each with a new account, through the whole system: cha
 | Task success | 40/40 (100%) |
 | Requests with a constraint violation | 0 |
 | Average tool calls | 1.7 |
-| Time to full reply, mean / median / 95th percentile / slowest | 3.6 s / 2.3 s / 5.7 s / 29.4 s |
-| AI calls answered by each model | gemini-3.5-flash-lite 57, gemini-3.1-flash-lite 28 |
-| Cost at list price, mean per request / total | $0.00154 / $0.0617 |
+| Time to full reply, mean / median / 95th percentile / slowest | 5.6 s / 4.4 s / 16.0 s / 19.3 s |
+| AI calls answered by each model | gemini-3.5-flash-lite 61, gemini-3.1-flash-lite 21 |
+| Cost at list price, mean per request / total | $0.00150 / $0.0600 |
 | Provider errors (counted as failures) | 0 |
 
-Conversations of several turns: **28 of 28** passed. Every case: [requests](evals/results.md), [conversations](evals/journeys.md).
+Conversations of several turns: **28 of 28** passed, run one at a time. Earlier the same evening, three at a time, 24 of 28 passed: both free AI models were at their limit or stalled, and we count that as a failure. Both suites measured the code just before two last small changes, explained in [docs/EVALUATION.md](docs/EVALUATION.md#which-code-was-measured). Every case: [requests](evals/results.md), [conversations](evals/journeys.md).
 
 Code judges the results from the saved cart and orders, not from what the AI says. These 40 requests were also used to find and fix problems, so they are not an independent test. How it is measured, and what failed on the way: [docs/EVALUATION.md](docs/EVALUATION.md).
 
@@ -84,16 +85,16 @@ npm run eval:journeys    # the conversations
 ## Test it
 
 ```bash
-npm test                 # 299 tests, no AI and no key needed
+npm test                 # 310 tests, no AI and no key needed
 npm run typecheck
 npm run test:e2e         # six browser scripts; needs the Playwright CLI and Bash
 ```
 
-Tests use an empty in-memory database. To run them on a real PostgreSQL server, set `TEST_DATABASE_URL` to an empty test database and add `--test-concurrency=1`. We have not done that yet.
+Tests use an empty in-memory database. Every push also runs them on a real PostgreSQL server in GitHub Actions, and starts the server with only its production packages. To use your own server, set `TEST_DATABASE_URL` to an empty test database and add `--test-concurrency=1`.
 
 ## Deploy it
 
-One Node service and one PostgreSQL database. [render.yaml](render.yaml) describes the service for Render; the steps are in [docs/DEPLOY.md](docs/DEPLOY.md).
+One Node service and one PostgreSQL database. It runs on Northflank with Neon; [render.yaml](render.yaml) describes the same service for Render. The steps are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Documents
 
@@ -101,7 +102,8 @@ One Node service and one PostgreSQL database. [render.yaml](render.yaml) describ
 
 ## How AI was used to build it
 
-- **Claude Code** wrote most of the code, tests and documents, working from a written plan. It also audited the code against that plan, which found 17 defects ([list](docs/BASELINE.md)).
+- **Claude Code** (Anthropic) wrote most of the code, tests and documents, working from a written plan. It also audited the code against that plan, which found 17 defects ([list](docs/BASELINE.md)).
+- **ChatGPT** (OpenAI) helped with planning, reviews and deployment guidance. It tested the live site independently and helped find why the first Northflank start crashed: a package the server needs was listed as a development package.
 - **The owner** set the idea and scope, approved each phase before it began, and decides on accounts, spending, publishing and submission.
 - **Gemini** is the AI inside the product. It wrote none of the code.
 

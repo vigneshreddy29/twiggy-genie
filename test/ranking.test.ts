@@ -83,3 +83,30 @@ test('an allergy is never offered as something to change, even when it blocks ev
   assert.deepEqual([found.closest, found.alternatives, found.cheapest], [[], [], null]);
   assert.deepEqual(found.reasons.map((r) => r.code), ['ALLERGEN_UNVERIFIABLE']);
 });
+
+const BREAKFAST = /^(?:Idli|Masala Dosa|Mysore Masala Dosa|Rava Upma|Medu Vada|Aloo Paratha)/;
+const listed = (f: Filters, who: User) => searchRestaurants(who, { ...f, limit: 20 }).restaurants;
+test('a meal changes the order only: breakfast dishes first, desserts last, the same dishes allowed', () => {
+  const allowed = (rs: ReturnType<typeof listed>) => rs.map((r) => `${r.restaurant_id}:${r.match_count}`).sort();
+  for (const city of CITIES) {
+    const who = user(city, { diet: 'veg', allergens: ['peanut'] });
+    const plain = listed({ max_price: 300 }, who);
+    for (const query of ['breakfast', 'nashta', 'kuch naashta dikhao', 'lunch', 'dinner']) {
+      const found = listed({ query, max_price: 300 }, who);
+      assert.deepEqual(allowed(found), allowed(plain), `${city} ${query}: the same dishes`);
+      const sweet = found.map((r) => r.cuisine === 'Desserts');
+      assert.ok(!sweet.includes(true) || sweet.lastIndexOf(false) < sweet.indexOf(true), `${city} ${query}: desserts last`);
+    }
+    const first = listed({ query: 'breakfast', max_price: 300 }, who).map((r) => r.dishes.some((d) => BREAKFAST.test(d.name)));
+    if (first.includes(true)) assert.ok(first.lastIndexOf(true) < (first.includes(false) ? first.indexOf(false) : Infinity), `${city}: breakfast first`);
+  }
+});
+test('a dessert that is asked for by name stays a dessert, and "cheapest breakfast" is still a breakfast', () => {
+  const who = user('Bengaluru');
+  assert.deepEqual(listed({ query: 'dessert for dinner' }, who), listed({ query: 'dessert' }, who));
+  const { restaurants, ranking } = searchRestaurants(who, { query: 'cheapest breakfast', limit: 20 });
+  const top = restaurants[0]!.dishes[0]!;
+  assert.match(top.name, BREAKFAST);
+  assert.equal(top.price, Math.min(...restaurants.flatMap((r) => r.dishes).filter((d) => BREAKFAST.test(d.name)).map((d) => d.price)));
+  assert.match(ranking.why_first[0]!, /breakfast/);
+});

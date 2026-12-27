@@ -95,7 +95,7 @@ export const previewOrder = (db: Db, who: User) => traced(db, who, 'preview_orde
       items: cart.items, total: cart.total, eta_minutes: cart.eta_minutes!, address: user.address,
       group: cart.group, over_budget: cart.total > user.budget, needs_second_confirmation: cart.total > HIGH_VALUE,
       safety_receipt: receipt(user, cart), limitations: LIMITATIONS,
-      next_step: 'Show this to the user and wait for a clear yes before calling place_order.',
+      next_step: `${cart.total > user.budget ? `The total of ₹${cart.total} is above the user's usual budget of ₹${user.budget}: tell them. ` : ''}Show this to the user and wait for a clear yes before calling place_order.`,
     };
   }));
 

@@ -27,7 +27,8 @@ async function chat(message: string, over: Partial<ProfileInput> = {}, prepare =
   const res = await fetch(`${app.base}/api/chat`, { method: 'POST', body: JSON.stringify({ message }), headers: { 'content-type': 'application/json', authorization: `Bearer ${await app.token(user.id, 'session')}` } });
   const events = (await res.text()).split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)));
   const text = events.filter((e) => e.type === 'text').map((e) => e.text).join('');
-  const lines = [...text.matchAll(/^(.+), ₹(\d+), from (.+)$/gm)].map(([, name, price, restaurant]) =>
+  // "from X" in English, "X se" in Hinglish.
+  const lines = [...text.matchAll(/^(.+), ₹(\d+), (?:from )?(.+?)(?: se)?$/gm)].map(([, name, price, restaurant]) =>
     catalogue.dishes.find((d) => d.name === name && d.price === Number(price) && catalogue.restaurant.get(d.restaurant_id)!.name === restaurant));
   return { user, events, text, dishes: lines, fallback: events.some((e) => e.type === 'fallback'), error: events.find((e) => e.type === 'error')?.message, cart: await readCart(db, user) };
 }
@@ -40,7 +41,7 @@ test('real dishes that fit the person are offered, and nothing is added or order
     for (const d of r.dishes) assert.ok(checkDish(d!, r.user).ok, d!.name);
     if (message.startsWith('300')) for (const d of r.dishes) assert.ok(d!.price <= 300 && d!.spice_level >= 3 && d!.veg_type === 'veg', d!.name);
     assert.deepEqual(r.cart.items, []);
-    assert.match(r.text, /not added or ordered/);
+    assert.match(r.text, /not added or ordered|kuch add ya order nahi kiya/);
     assert.ok(!r.events.some((e) => e.type === 'preview' || e.type === 'order'));
   }
 });

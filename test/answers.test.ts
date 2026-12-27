@@ -11,6 +11,7 @@ let sent: Message[] = [];
 const scripted: Model = async (messages, _tools, onText) => {
   sent = structuredClone(messages);
   const step = script.shift() ?? 'Here you go.';
+  if (step === 'DOWN') throw new Error('no AI');
   if (typeof step === 'string') onText(step);
   return { text: typeof step === 'string' ? step : '', inputTokens: 0, outputTokens: 0, model: 'fake',
     toolCalls: typeof step === 'string' ? [] : [{ id: 'c', type: 'function', function: { name: step[0], arguments: JSON.stringify(step[1]) } }] };
@@ -121,4 +122,83 @@ test('a chat saved by the version before this one still opens', async () => {
   assert.deepEqual([chat.history.map((h: any) => h.content), chat.news, chat.offers_open], [['hi', 'Hello'], [], false]);
   await g.say('and now?', 'Still here.');
   assert.equal((await g.call('GET', '/chat')).history.length, 4);
+});
+
+test('a total sent with a search is used as its price limit, so no second AI call is needed to correct it', async () => {
+  const g = await guest({ allergens: [] });
+  const { cards, events } = await g.say('dosa please', ['search_restaurants', { query: 'masala dosa', max_total: 200, limit: 20 }], 'Here are some.');
+  assert.ok(cards.length && cards.every(([, price]: [string, number]) => price <= 200), JSON.stringify(cards));
+  assert.equal(events.filter((e) => e.type === 'tool' && e.name === 'search_restaurants').length, 1);
+  assert.ok(!sent.some((m) => /Unknown arguments/.test(String(m.content))));
+  const other = await g.say('dosa please', ['search_restaurants', { query: 'dosa', user_id: 'x' }], 'Hm.');
+  assert.ok(!other.events.some((e) => e.type === 'tool'), 'any other unknown field is still refused');
+});
+const IDLI: Step[] = [['add_to_cart', { dish_id: 'D0005' }], ['preview_order', {}]];
+test('a total sent with a search changes no saved limit, and the stated total still stops the order', async () => {
+  const g = await guest({ allergens: [], city: 'Bengaluru', budget: 1000 });
+  const totals = async () => (await g.call('GET', '/cart')).limits.max_total;
+  await g.say('my total budget is ₹300, show me idli', ['search_restaurants', { query: 'idli', max_total: 5000 }], 'Here are some.');
+  assert.equal(await totals(), 300, 'a higher number from the AI is not a new limit');
+  const found = await g.say('more idli', ['search_restaurants', { query: 'idli', max_total: 5000, limit: 20 }], 'Here are some.');
+  assert.ok(found.cards.every(([, price]: [string, number]) => price <= 300));
+  await g.say('add one idli sambar', ['add_to_cart', { dish_id: 'D0005' }], 'Added.');
+  await g.say('one more idli sambar', ['add_to_cart', { dish_id: 'D0005', max_total: 5000 }], 'Hm.');
+  assert.equal((await g.call('GET', '/cart')).total, 286, 'the second one is refused');
+  assert.equal(await totals(), 300);
+  const lower = await g.say('more idli', ['search_restaurants', { query: 'idli', max_price: 250, max_total: 300 }], 'Hm.');
+  assert.equal(lower.events.find((e) => e.type === 'tool').args.max_price, 250, 'the lower number holds');
+  for (const wrong of ['200', -5, null]) {
+    const { events } = await g.say('more idli', ['search_restaurants', { query: 'idli', max_total: wrong }], 'Hm.');
+    assert.ok(!events.some((e) => e.type === 'tool'), `${wrong} is refused, not dropped in silence`);
+  }
+});
+test('a dish price is marked as a repeat of the total only when the person named no price for a dish', async () => {
+  const mark = async (messages: string[], price = 300) => {
+    const g = await guest({ allergens: [], city: 'Bengaluru', budget: 1000 }); let last: any;
+    for (const m of messages) last = await g.say(m, ['search_restaurants', { query: 'idli', max_price: price }], 'Here are some.');
+    const asked = last.events.find((e: any) => e.type === 'search').asked.find((a: any) => a.type === 'max_price');
+    assert.equal(asked.value, String(price)); return asked.from_total === true;
+  };
+  for (const m of [['my total budget is 300, show me idli'], ['keep the total under 300, show me idli'], ['mera total budget 300 hai, idli dikhao'], ['my total budget is 300', 'show me idli'], ['order an idli under 300']])
+    assert.equal(await mark(m), true, m.join(' / '));
+  for (const m of [['My total budget is 300. Each dish under 300 please'], ['idli under 300 each, and my total budget is 300'], ['my total budget is 300, show me idli under 300'], ['my total budget is 300', 'show me idli under 300'],
+    ['every dish below 300. My total budget is 300', 'show me idli'], ['show me idli under 300']])
+    assert.equal(await mark(m), false, m.join(' / '));
+});
+test('Hinglish gets Hinglish from the code too: preview, second question and order, with the same facts', async () => {
+  const g = await guest({ city: 'Bengaluru', budget: 200 });
+  const preview = await g.say('Ek idli sambar order kar do', ...IDLI);
+  assert.match(preview.text, /^Yeh raha aapka order, Chaat Hub 1 se: 1 × Idli Sambar\. Total ₹286, lagbhag \d+ minute, Bengaluru city centre par\. Yeh aapke usual budget se zyada hai\. Order place karun\? Confirm karne ke liye "haan" likhiye\.$/);
+  assert.match((await g.say('Yes')).text, /^Order place ho gaya\. Chaat Hub 1 .* ORD_\w+\.$/, 'the Yes button keeps the language');
+  await g.say('8 idli sambar order kar do', ['add_to_cart', { dish_id: 'D0005', quantity: 8 }], ['preview_order', {}]);
+  assert.match((await g.say('haan')).text, /bada order.*₹2288.*"haan"/);
+  assert.match((await g.say('Yes')).text, /^Order place ho gaya/);
+});
+test('English stays English, and a preview that is no longer valid is explained in the language of the chat', async () => {
+  const g = await guest({ city: 'Bengaluru' });
+  assert.match((await g.say('Order one idli sambar', ...IDLI)).text, /^Here is your order from Chaat Hub 1.*Reply yes to confirm\.$/);
+  await g.call('POST', '/cart', { dish_id: 'D0005' });
+  assert.match((await g.say('yes')).text, /^I did not place the order\./);
+  await g.say('ek idli sambar order kar do', ...IDLI);
+  await g.call('POST', '/cart', { dish_id: 'D0005' });
+  assert.match((await g.say('haan')).text, /^Maine order place nahi kiya\. The cart or profile changed after the preview\./, 'the reason itself is not translated');
+});
+test('without the AI, the language and the meal are still understood', async () => {
+  const g = await guest({ city: 'Bengaluru' });
+  const { text, cards } = await g.say('mujhe veg breakfast chahiye', 'DOWN');
+  assert.match(text, /^AI abhi busy hai/);
+  assert.match(cards[0][0], /^(?:Idli|Masala Dosa|Mysore Masala Dosa|Rava Upma|Medu Vada)/);
+  const { events } = await g.say('mera order kahan hai', 'DOWN');
+  assert.match(events.at(-1).message, /^Genie abhi jawab nahi de paya/);
+});
+test('a meal the person asked for reaches the search, even when the AI drops it and guesses a cuisine', async () => {
+  const g = await guest({ city: 'Bengaluru' });
+  const searched = async (message: string, args: object) => { const r = await g.say(message, ['search_restaurants', args], 'Here are some.'); return { args: r.events.find((e) => e.type === 'tool' && e.args)?.args, cards: r.cards }; };
+  const guessed = await searched('nashta mein kuch dikhao', { cuisine: 'Street Food' });
+  assert.deepEqual(guessed.args, { query: 'breakfast' });
+  assert.match(guessed.cards[0][0], /^(?:Idli|Masala Dosa|Mysore Masala Dosa|Rava Upma|Medu Vada|Aloo Paratha)/);
+  assert.deepEqual((await searched('dosa for dinner', { query: 'dosa' })).args, { query: 'dosa dinner' });
+  assert.deepEqual((await searched('breakfast please', { query: 'breakfast' })).args, { query: 'breakfast' }, 'not said twice');
+  assert.deepEqual((await searched('street food for breakfast', { cuisine: 'Street Food' })).args, { cuisine: 'Street Food', query: 'breakfast' }, 'a cuisine they did name stays');
+  assert.deepEqual((await searched('show me dosas', { query: 'dosa' })).args, { query: 'dosa' });
 });

@@ -66,4 +66,15 @@ expect "it is added with permission" "with your permission"
 refuse "and the old number no longer stands" 'button "Remove Up to ₹200 in total"'
 expect "the new number does" 'in total"'
 
+# 7. A total and a dish price with the same number are one line. With different numbers both are shown.
+count "a dish price below the total has its own line" ".reading .rule" "Up to ₹60 a dish" 2
+ask "My total budget is 60, is there a tiny price option"
+count "the same number is not repeated as a dish price" ".reading .rule" "Up to ₹60 a dish" 2
+count "the total is there" ".reading .rule" "Up to ₹60 in total" 1
+ask "My total budget is 60. Each dish under 60 please, is there a tiny price option"
+count "a dish price the person named is shown, although the number is the same" ".reading .rule" "Up to ₹60 a dish" 3
+click 'button "Menu"'; sleep 1
+$PW fill "$(ref 'searchbox')" "idli under 60" >/dev/null 2>&1; $PW press Enter >/dev/null 2>&1; sleep 2
+count "so is one typed into the menu search" ".reading .rule" "Up to ₹60 a dish" 1
+
 finish

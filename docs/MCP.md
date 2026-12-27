@@ -1,6 +1,6 @@
 # Connect an AI assistant to Twiggy
 
-Twiggy is a standard MCP server at `/mcp` (Streamable HTTP). Each request needs `Authorization: Bearer <token>`, and the token decides whose cart and orders are used. `BASE` below is the site's address; on a laptop it is `http://localhost:3000`.
+Twiggy is a standard MCP server at `/mcp` (Streamable HTTP). Each request needs `Authorization: Bearer <token>`, and the token decides whose cart and orders are used. `BASE` below is the site's address: `https://site--twiggy-genie--l2jnh8xfbrn9.code.run`, or `http://localhost:3000` on a laptop.
 
 ## 1. Get a token
 

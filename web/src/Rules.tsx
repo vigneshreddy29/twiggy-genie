@@ -7,7 +7,7 @@ import { asError, Dish, Photo, Problem } from './parts.tsx';
  * "never" (allergies, never relaxed), "limit" (only the person can change it) and "wish" (a taste).
  */
 export type Kind = 'never' | 'limit' | 'wish';
-export interface Asked { type: string; value: string; level: 'limit' | 'wish' }
+export interface Asked { type: string; value: string; level: 'limit' | 'wish'; from_total?: boolean }
 const PREFER: Record<string, string> = { cheapest: 'Cheapest first', fastest: 'Fastest first', best_rated: 'Best rated first' };
 
 export function ruleWords(type: string, value: string): string {
@@ -39,7 +39,9 @@ export function merged(asked: Asked[], active: any[]): { type: string; value: st
   const vegSaved = saved.some((r) => r.type === 'diet' && r.value !== 'eggetarian');
   // What this request said may also be in the ledger by now, so show it once.
   const known = new Set(saved.map((r) => ruleWords(r.type, r.value)));
-  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved) && !known.has(ruleWords(a.type, a.value)))];
+  // The server marks a dish price that only came from the total. One that the person named is always shown, even with the same number.
+  const repeats = (a: Asked) => a.type === 'max_price' && a.from_total === true && saved.some((r) => r.type === 'max_total' && r.value === a.value);
+  const all = [...saved.map((r) => ({ type: r.type, value: r.value })), ...asked.filter((a) => !((a.type === 'veg' || a.type === 'jain') && vegSaved) && !known.has(ruleWords(a.type, a.value)) && !repeats(a))];
   const order: Kind[] = ['never', 'limit', 'wish'];
   return all.sort((a, b) => order.indexOf(kindOf(a.type)) - order.indexOf(kindOf(b.type)));
 }

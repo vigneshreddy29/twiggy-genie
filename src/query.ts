@@ -10,7 +10,7 @@ const known = new Set([...foodWords, ...catalogue.restaurants.flatMap((r) => wor
 
 /** Words that say nothing about which food is wanted. */
 const FILLER = new Set(words(`a an the some something any my me i we us want need get give order bring find show food foods dish dishes
-  meal meals lunch dinner breakfast snack item items option options good best nice tasty please for with and or in of on to from
+  meal meals snack item items option options good best nice tasty please for with and or in of on to from
   restaurant restaurants place near nearby khana kuch chahiye mujhe
   ke ka ki ko se mein aur hai wala wali wale koi accha acha dikhao batao karo`));
 
@@ -19,6 +19,10 @@ const PREFER: Record<string, Preference> = {
   cheap: 'cheapest', cheapest: 'cheapest', cheaper: 'cheapest', sasta: 'cheapest',
   fast: 'fastest', fastest: 'fastest', quick: 'fastest', quickest: 'fastest', jaldi: 'fastest', best: 'best_rated', tastiest: 'best_rated',
 };
+
+/** The meal changes the order of results only: the data has no meal times, so nothing is left out because of one. */
+export type Meal = 'breakfast' | 'main';
+const MEAL: Record<string, Meal> = { breakfast: 'breakfast', nashta: 'breakfast', naashta: 'breakfast', lunch: 'main', dinner: 'main' };
 
 /** Several names for one thing. Any of the listed words may match. */
 const SAME: Record<string, string[]> = {
@@ -55,7 +59,7 @@ export interface Understood {
   terms: { said: string; any: string[] }[];
   corrected: Record<string, string>;
   unknown: string[];
-  veg: boolean; jain: boolean; spicy: boolean; mild: boolean; prefer?: Preference; maxPrice?: number;
+  veg: boolean; jain: boolean; spicy: boolean; mild: boolean; prefer?: Preference; maxPrice?: number; meal?: Meal;
 }
 
 /** "under 200", "200 ke andar", "200 se kam". Minutes are not money. */
@@ -77,6 +81,7 @@ export function understand(text: string): Understood {
     else if (word === 'spicy' || word === 'teekha' || word === 'hot') result.spicy = true;
     else if (word === 'mild' || word === 'light') result.mild = true;
     else if (PREFER[word]) result.prefer = PREFER[word];
+    else if (MEAL[word]) result.meal = MEAL[word];
     else if (FILLER.has(word)) continue;
     else if (SAME[word]) result.terms.push({ said: word, any: SAME[word] });
     else if (known.has(word)) result.terms.push({ said: word, any: [word] });

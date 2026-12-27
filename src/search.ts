@@ -2,7 +2,7 @@ import { catalogue, cleanDescription, type Dish, type Restaurant } from './catal
 import { AppError } from './errors.ts';
 import { checkDish, normaliseAllergens, stricter, type BlockCode, type Diet, type Eater } from './safety.ts';
 import { matches as fits, understand, words, type Understood } from './query.ts';
-import { rank, WEIGHTS, type Preference, type Taste } from './ranking.ts';
+import { rank, suitsMeal, WEIGHTS, type Preference, type Taste } from './ranking.ts';
 import type { User } from './users.ts';
 
 export interface Filters {
@@ -154,7 +154,7 @@ export function readAs(f: Filters) {
     f.cuisine && { type: 'cuisine', value: f.cuisine, level: 'wish' },
     q.terms.length > 0 && { type: 'food', value: q.terms.map((t) => t.said).join(' '), level: 'wish' },
     prefer && prefer !== 'balanced' && { type: 'prefer', value: prefer, level: 'wish' },
-  ].filter((x) => x !== false && x !== undefined && x !== '') as { type: string; value: string; level: 'limit' | 'wish' }[];
+  ].filter((x) => x !== false && x !== undefined && x !== '') as { type: string; value: string; level: 'limit' | 'wish'; from_total?: boolean }[];
 }
 
 /** Only returns dishes this user can eat. An empty result says why, and what small change would help. */
@@ -171,7 +171,7 @@ export function searchRestaurants(user: User, f: Filters, diet?: Diet | null, re
   // What this request says comes first; a remembered preference fills in only what it leaves open.
   const preference = f.prefer ?? query.prefer ?? remembered?.prefer ?? 'balanced';
   const spiceSaid = f.min_spice !== undefined || f.max_spice !== undefined || query.spicy || query.mild;
-  const { ranked, why } = rank(matches, preference, spiceSaid ? null : remembered?.taste);
+  const { ranked, why } = rank(matches, preference, spiceSaid ? null : remembered?.taste, (m) => suitsMeal(query.meal, m.dish, m.restaurant.cuisine));
   // Grouping keeps the order, so the restaurant with the best dish comes first.
   const found = [...Map.groupBy(ranked, (m) => m.restaurant)].map(([r, group]) => {
     return {
