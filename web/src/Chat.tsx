@@ -5,6 +5,8 @@ import { type Asked, Evidence, merged, Reading, Recovery, Rule } from './Rules.t
 import { Usual } from './Usual.tsx';
 
 export interface Line { who: 'you' | 'genie' | 'news'; text: string; tools?: any[]; doing?: string; options?: { dishes: any[]; why_first: string[] }; search?: { asked: Asked[]; found: any }; active?: any[]; fallback?: boolean; ordered?: boolean }
+/** A line of the saved chat. The steps and pictures of an answer are not saved. */
+export const restored = (h: { role: string; content: string }): Line => ({ who: h.role === 'user' ? 'you' : 'genie', text: h.content });
 const TOOL: Record<string, string> = { search_restaurants: 'Searched dishes', get_menu: 'Read a menu', add_to_cart: 'Changed the cart', view_cart: 'Looked at the cart', preview_order: 'Prepared a preview', place_order: 'Placed the order', track_order: 'Checked the order', cancel_order: 'Cancelled the order' };
 const DOING: Record<string, string> = { search_restaurants: 'Searching dishes', get_menu: 'Reading a menu', add_to_cart: 'Changing the cart', view_cart: 'Looking at the cart', preview_order: 'Preparing a preview', place_order: 'Placing the order', track_order: 'Checking the order', cancel_order: 'Cancelling the order' };
 /** Each city serves different food, so only suggest what an open restaurant there really has. */
@@ -35,7 +37,7 @@ export function Chat({ lines, setLines, waiting, setWaiting, busy, setBusy, vers
       await talk(message, (e) => {
         if (e.type === 'text') change((l) => ({ ...l, text: l.text + e.text }));
         else if (e.type === 'tool_start') change((l) => ({ ...l, doing: e.name }));
-        else if (e.type === 'tool') change((l) => ({ ...l, doing: undefined, tools: [...l.tools!, e] }));
+        else if (e.type === 'tool') change((l) => ({ ...l, doing: undefined, tools: [...(l.tools ?? []), e] }));
         else if (e.type === 'search') change((l) => ({ ...l, search: e }));
         else if (e.type === 'options') change((l) => ({ ...l, options: e }));
         else if (e.type === 'fallback') change((l) => ({ ...l, fallback: true }));

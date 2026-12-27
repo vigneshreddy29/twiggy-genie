@@ -45,6 +45,19 @@ expect "after a reload the open question is still there" "Once more, slow"
 sleep 7
 times "and its answer arrives by itself" "The slow answer is complete." 2
 
+# 3b. Someone asks before their saved chat has loaded, as on a slow connection.
+curl -fsS "$BASE/__e2e/hold" >/dev/null; $PW eval "() => { setTimeout(() => location.reload(), 300); }" >/dev/null 2>&1; sleep 2
+begin "Something late"
+curl -fsS "$BASE/__e2e/release" >/dev/null; sleep 4
+times "the page survives, and the answer is there" "The late answer is complete." 1
+expect "with the steps of the answer" "1 step Genie took"
+times "the earlier chat is back as well, once" "Order one idli sambar" 1
+curl -fsS "$BASE/__e2e/hold" >/dev/null; $PW eval "() => { setTimeout(() => location.reload(), 300); }" >/dev/null 2>&1; sleep 2
+begin "Anything spicy"; sleep 1
+curl -fsS "$BASE/__e2e/release" >/dev/null; sleep 2
+times "an answer that was already complete stays, once" "Here are some spicy dishes." 1
+times "and so does the earlier chat" "Order one idli sambar" 1
+
 # 4. The usual, with its reason, from the real past order.
 click 'button "Menu"'
 expect "the usual is offered beside an empty cart" "Your usual?"

@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { type ApiError, api, rupees, savedChat } from './api.ts';
-import { Chat, type Line } from './Chat.tsx';
+import { Chat, type Line, restored } from './Chat.tsx';
 import { Checkout, STAGE_WORDS, Ticket, Tracking, useReceipt } from './Order.tsx';
 import { Group, Join } from './Group.tsx';
 import { keepCity, Locator } from './Location.tsx';
@@ -21,6 +21,7 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   const [version, setVersion] = useState(0);
   const [preview, setPreview] = useState<any>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const shown = useRef(lines); shown.current = lines;
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const onStatus = useCallback((now: string) => { if (now !== 'awaiting_confirmation') setWaiting(false); }, []);
@@ -49,8 +50,16 @@ function Home({ user, choices, reload, onOut }: { user: any; choices: Choices; r
   }, [latest, notice, onOut, reload]);
   useEffect(() => {
     void refresh();
-    const show = (c: any, open: Line[] = []) => setLines(() => [...c.history.map((h: any) => ({ who: h.role === 'user' ? 'you' : 'genie', text: h.content })), ...open]);
+    const show = (c: any, open: Line[] = []) => setLines(() => [...c.history.map(restored), ...open]);
     api('GET', '/chat').then(async (c) => {
+      // On a slow connection the person may already have asked something. Then only put the earlier chat above it.
+      if (shown.current.length) {
+        const asked = shown.current.find((l) => l.who === 'you')?.text;
+        const saved = c.history.findLastIndex((h: any) => h.role === 'user' && h.content === asked);
+        const earlier = c.answering || saved < 0 ? c.history : c.history.slice(0, saved);
+        setLines((l) => [...earlier.map(restored), ...l]);
+        return;
+      }
       // The page was reloaded in the middle of an answer: show the open question, then the answer once it is saved.
       if (c.answering) { show(c, [{ who: 'you', text: c.answering }, { who: 'genie', text: '' }]); setBusy(true); try { c = await savedChat(); } finally { setBusy(false); } void refresh(); }
       show(c); setWaiting(c.waiting_for_yes);

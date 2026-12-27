@@ -30,6 +30,9 @@ function findBash(): string {
   return git;
 }
 
+/** While held, the saved chat does not load: a slow connection, or a server that is just waking up. */
+let held = Promise.resolve(); let release = () => {};
+
 /** Follows the same tools as the real AI: search, add the best match, preview. It is never offered place_order. */
 const scripted: Model = async (messages, tools, onText) => {
   if (tools.some((t) => t.function.name === 'place_order')) throw new Error('the AI was offered place_order');
@@ -39,6 +42,11 @@ const scripted: Model = async (messages, tools, onText) => {
   };
   const last = messages.at(-1)!;
   const asked = String(messages.findLast((m) => m.role === 'user')!.content);
+  if (/late/i.test(asked)) {
+    if (last.role !== 'user') return reply('The late answer is complete.');
+    await held; await new Promise((r) => setTimeout(r, 1000));
+    return reply('', ['view_cart', {}]);
+  }
   if (/slow/i.test(asked)) {
     if (last.role === 'user') return reply('', ['view_cart', {}]);
     await new Promise((r) => setTimeout(r, 7000));
@@ -82,11 +90,14 @@ let polls = 0;
 let groupPolls = 0;
 site.get('/__e2e/group-polls', (_req, res) => { res.json({ polls: groupPolls }); groupPolls = 0; }); // since it was last read
 site.get('/__e2e/drop/:what', (req, res) => { const list = [...open[req.params.what as keyof typeof open]]; for (const r of list) r.destroy(); res.json({ broken: list.length }); });
+site.get('/__e2e/hold', (_req, res) => { held = new Promise((done) => { release = done; }); res.json({ held: true }); });
+site.get('/__e2e/release', (_req, res) => { release(); res.json({ held: false }); });
 site.get('/__e2e/news', (_req, res) => { res.json({ open: open.news.size }); });
 site.get('/__e2e/polls', (_req, res) => { res.json({ polls }); polls = 0; }); // since it was last read
 site.use((req, res, next) => {
   const list = req.path === '/api/orders/events' ? open.news : req.path === '/api/chat' && req.method === 'POST' ? open.chat : undefined;
   if (list) { list.add(res); res.on('close', () => list.delete(res)); }
+  if (req.path === '/api/chat' && req.method === 'GET') return void held.then(() => next());
   if (req.path === '/api/orders/latest') polls++;
   if (req.method === 'GET' && /^\/api\/(?:groups|join\/)/.test(req.path)) groupPolls++;
   next();
