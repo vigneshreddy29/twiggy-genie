@@ -18,7 +18,7 @@
 ## Running it
 - The live site was checked from one laptop in India, with a phone-size screen but not on a real phone.
 - The live site has been tested with a few visitors at once, not under heavy load.
-- On Render's free plan the service sleeps after 15 minutes without visitors, and the next visit then takes about a minute. We do not send artificial traffic to keep it awake.
+- On Render's free plan the service sleeps after 15 minutes without visitors, and the next visit then takes about a minute. We measured 25 seconds once, with an error page first. A program that calls `/mcp` or `/api/eval/token` then should try again after a minute. We do not send artificial traffic to keep it awake.
 - Request limits are counted in memory, so they restart with the server and are not shared between several servers.
 - Group pages ask for news every 5 to 10 seconds. They stop in a hidden tab or after ten minutes without a touch, so a forgotten page does not use up the free database hours.
 

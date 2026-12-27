@@ -65,7 +65,7 @@ From a laptop in India. All users were made up.
 | `/judge` | 8 of 8 as expected |
 | Database tests on Neon (PostgreSQL 18.7) | 163 of 163; 10 simultaneous confirmations from two processes gave one order |
 | Idle server with health checks | No database queries and no open connections |
-| First visit after sleeping | Not measured yet |
+| First visit after 45 quiet minutes, measured once | The app answered after 25 s. Before that Render sent one 502 error and then its own loading page |
 
 On the morning of 27 December the site was away for about half an hour. Render's log shows that a deployment began at 11:01:44, but Render ran our start command only at 11:15:16. The app was then listening after 6 seconds. That deployment timed out, a port check failed although the app said it was listening, and the start at 11:34:37 worked, again in 6 seconds. So the wait was at Render and not in the app.
 

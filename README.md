@@ -6,7 +6,7 @@ An AI that spends your money can misunderstand you, forget your allergy, or be t
 
 | | |
 |---|---|
-| Live site | https://twiggy-genie-2iab.onrender.com (free hosting: after 15 quiet minutes the first visit can take about a minute) |
+| Live site | https://twiggy-genie-2iab.onrender.com (free hosting: after a quiet period the first visit can take about a minute; if an error shows, wait and reload) |
 | Try to break it | [https://twiggy-genie-2iab.onrender.com/judge](https://twiggy-genie-2iab.onrender.com/judge): eight attacks, a live MCP session and the evaluation results |
 | How it is built | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Limits, honestly | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) |

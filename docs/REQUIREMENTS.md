@@ -43,7 +43,7 @@ The brief does not split the 30 bonus marks between features. It says a bonus mu
 | G8C group orders and Hinglish | LIVE VERIFIED on 27 December. Before that: LOCALLY VERIFIED, with friends choosing their own dishes in a second browser (`test/group-picks.test.ts`, `e2e/group-order.sh`) and 8 of 8 Hinglish pairs | One Hinglish request was tried live |
 | G9 usable product | LOCALLY VERIFIED: every screen at 360, 768 and 1280 pixels, a keyboard-only order, pushed tracking, recovery of a cut answer, and "Your usual?", all with a scripted AI in the browser. The real AI was tested through the same chat address, not through the browser | A new person with the real AI on the live site |
 | G10 wider evaluation | The 40 official requests are done | Unseen cases and the comparison are NOT STARTED |
-| G11 deployment | Live on Render and Neon, both free. Measurements: `docs/DEPLOY.md` | Release the two fixes found live, and measure the first visit after sleeping |
+| G11 deployment | Live on Render and Neon, both free. Measurements: `docs/DEPLOY.md` | Memory use and Neon's compute hours, which only the owner can see |
 | G12 documents | Written | Live link and live evidence |
 | G13 submission | NOT STARTED | |
 
