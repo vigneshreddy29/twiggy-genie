@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { catalogue } from '../src/catalogue.ts';
 import type { Db } from '../src/db.ts';
+import { dishPriceHeld, limitsSaid } from '../src/limits.ts';
 import type { Message, Model } from '../src/llm.ts';
 import { person, serve, testDb } from './helpers.ts';
 
@@ -181,4 +182,48 @@ test('a group has its own budget, and says plainly when the host\'s own limit is
   assert.ok(error.revisions.every((r: any) => r.budget === undefined), 'a larger group budget would not help');
   await g.say('remove my budget limit');
   assert.ok((await g.call('POST', `/groups/${group.group_id}/propose`)).body.total <= 2000);
+});
+const BOTH = ['My total budget is ₹300 and each dish should be under ₹200.', 'each dish under 200 and my total budget is 300', 'total budget 300, each dish under 200', 'I want every item below ₹200 but keep the total under ₹300',
+  'mera total budget 300 hai aur har dish 200 ke andar honi chahiye', 'har dish 200 ke andar, total budget 300', '₹200 per dish limit and ₹300 total limit', 'My total budget is 300. Each dish under 200'];
+test('a total and a price per dish in one sentence are both read, in either order and language', () => {
+  for (const m of BOTH) assert.deepEqual([limitsSaid(m).limits.max_total, dishPriceHeld([m])], [300, 200], m);
+  for (const m of ['total budget 300 and each dish under 300', 'each dish under 300, total budget 300']) assert.deepEqual([limitsSaid(m).limits.max_total, dishPriceHeld([m])], [300, 300], m);
+});
+test('a price per dish alone is no total, a total alone is no price per dish, and other numbers are neither', () => {
+  for (const [m, total, each] of [['dosas with a budget of 200 per dish', undefined, 200], ['each dish under 200 please', undefined, 200], ['har dish 200 ke andar', undefined, 200], ['my total budget is 300', 300, undefined], ['keep the total under 300 for 2 people', 300, undefined],
+    ['dosa under 200', undefined, undefined], ['order two dosas under 200 each', undefined, undefined], ['what if each dish was under 200 and my total budget 300?', undefined, undefined], ['is each dish above 200?', undefined, undefined]] as const)
+    assert.deepEqual([limitsSaid(m).limits.max_total, dishPriceHeld([m])], [total, each], m);
+  assert.equal(dishPriceHeld(['each dish under 200', 'show me dosas']), 200, 'it holds for later messages');
+  assert.equal(dishPriceHeld(['each dish under 200', 'each dish under 250 is fine']), 250, 'the person can change it');
+  assert.equal(dishPriceHeld(['each dish under 200', 'remove the price limit']), undefined, 'and end it');
+  assert.equal(dishPriceHeld(['each dish under 200', 'show me a thali under 250']), undefined, 'a price for this one request comes first');
+});
+test('both limits are held by code, whatever the AI sends', async () => {
+  for (const message of BOTH) {
+    const g = await guest();
+    const prices = (r: any) => r.events.find((e: any) => e.type === 'options').dishes.map((d: any) => d.price);
+    assert.ok(prices(await g.say(message, ['search_restaurants', { query: 'biryani dosa', max_price: 5000 }], 'Here.')).every((p: number) => p <= 200), message);
+    assert.ok(prices(await g.say('show me more', ['search_restaurants', { veg_only: true, limit: 20 }], 'Here.')).every((p: number) => p <= 200), message);
+    assert.deepEqual(await g.limits(), [300, null], message);
+    const cart = async () => (await g.call('GET', '/cart')).body.total;
+    await g.say('add the biryani', ['add_to_cart', { dish_id: BIRYANI, max_total: 5000 }], 'It costs more than ₹200.');
+    assert.equal(await cart(), 0, `${message}: ₹228 is above the price per dish`);
+    await g.say('add the dosa', ['add_to_cart', { dish_id: DOSA }], 'Added.');
+    await g.say('one more dosa', ['add_to_cart', { dish_id: DOSA }], 'Hm.');
+    assert.equal(await cart(), 184, `${message}: ₹368 is above the total`);
+  }
+});
+test('a price sent as text, or one that makes no sense, does not pass the price per dish', async () => {
+  const g = await guest();
+  const shown = (r: any) => (r.events.find((e: any) => e.type === 'options')?.dishes ?? []).map((d: any) => d.price);
+  const asText = shown(await g.say(BOTH[0]!, ['search_restaurants', { query: 'biryani', max_price: '5000' }], 'Here.'));
+  assert.ok(asText.every((p: number) => p <= 200), String(asText));
+  assert.deepEqual(shown(await g.say('show me biryani', ['search_restaurants', { query: 'biryani', max_price: 'cheap' }], 'Hm.')).filter((p: number) => p > 200), []);
+});
+test('the person can allow one dish above the price per dish; the total still holds', async () => {
+  const g = await guest();
+  await g.say(BOTH[0]!, 'Veg Dum Biryani costs ₹228, above your ₹200 for a dish. Shall I add it anyway?');
+  await g.say('yes', ['add_to_cart', { dish_id: BIRYANI }], 'Added.');
+  assert.equal((await g.call('GET', '/cart')).body.total, 228);
+  assert.deepEqual(await g.limits(), [300, null]);
 });

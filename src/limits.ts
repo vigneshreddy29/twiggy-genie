@@ -20,6 +20,7 @@ const CAPS = /\b(?:under|below|within|less than|max\w*|up ?to|at most|(?:no|not)
 const OVER = /\b(?:above|over|more than|exceed\w*|cross\w*|beyond|zyada)\b/i;
 const NEGATED = /\b(?:not|no|never|don'?t|do not|cannot|can'?t|shouldn'?t|mat|nahin?|without)\b/i;
 const OTHER_MONEY = /\b(?:usual|was|were|last|tha|by|time|delivery|quantity)\b/i;
+const BUDGETED = new RegExp(`\\b(?:${BUDGET})\\b`, 'i');
 const EACH = /^\s*(?:rs|rupees?|rupaye|\/-)?\s*(?:(?:per|an?|har|every|for (?:each|one|an?))\s+(?:dish|item|plate|piece|person|head)\b|each\b|apiece\b|per\b)/i;
 const PER_DISH = /\b(?:per|each|every|har)[\s-]+(?:dish|item|plate)\b|\b(?:dish|item)\s+(?:price|budget)\b/i;
 const SUPPOSING = /\b(?:what if|if (?:my|the|i)|suppose|agar)\b/i;
@@ -41,6 +42,19 @@ const plain = (message: string) => message
   .replace(/\b\d+\s*(people|persons?|log|friends|guests)\b/gi, '$1')
   .replace(/₹?\b\d{2,6}\s*(?:-|–|to|se)\s*(?=(?:rs\.?\s*|₹\s*)?\d{2,6}\b)/gi, ''); // "200-300" and "from 180 to 400": the second number counts.
 
+/** The part of the sentence that the number at `at` belongs to. Only a sentence with two amounts is divided, as in "total 300, each dish under 200". */
+function partWith(text: string, at: number): string {
+  const start = text.slice(0, at).split(/[.?!;]\s/).at(-1)!.length;
+  const sentence = text.slice(at - start).split(/[.?!;]\s/)[0]!;
+  if ([...sentence.matchAll(new RegExp(AMOUNT, 'gi'))].length < 2) return sentence;
+  let from = 0;
+  for (const m of [...sentence.matchAll(/,|\b(?:and|but|with|while|plus|aur|lekin|par)\b/gi), { index: sentence.length, 0: '' }]) {
+    if (m.index > start) return sentence.slice(from, m.index);
+    from = m.index + m[0].length;
+  }
+  return sentence;
+}
+
 function totalIn(text: string): number | undefined {
   if (SUPPOSING.test(text)) return undefined;
   const found: { at: number; amount: number }[] = [];
@@ -49,7 +63,7 @@ function totalIn(text: string): number | undefined {
     const near = text.slice(start, m.index).split(/[.?!;]/).at(-1)!;
     const sentence = text.slice(0, m.index).split(/[.?!;]\s/).at(-1)! + text.slice(m.index).split(/[.?!;]\s/)[0]!;
     if (OTHER_MONEY.test(between) || /\b(?:usual|last|time|delivery|dish|item)\s*$/i.test(near) || EACH.test(text.slice(m.index + m[0].length))) return;
-    if (/\bper\b|\beach\b/i.test(between) || PER_DISH.test(sentence)) return;
+    if (/\bper\b|\beach\b/i.test(between) || PER_DISH.test(partWith(text, text.indexOf(amount, m.index)))) return;
     if (OVER.test(between) && !NEGATED.test(near + between)) return;
     if (/^(?:total|overall|altogether)$/i.test(word) && !CAPS.test(sentence)) return;
     found.push({ at: m.index, amount: Number(amount) });
@@ -92,6 +106,30 @@ export function limitChanges(message: string, now: Pick<Limits, LimitType>, orde
   const may = (type: LimitType, n: number | undefined) => n !== undefined && (now[type] === null || n <= now[type] || wider);
   return { ...(may('max_total', total) && { max_total: total! }), ...(may('max_eta_minutes', limits.max_eta_minutes) && { max_eta_minutes: limits.max_eta_minutes! }) };
 }
+
+/** The price per dish in "each dish under 200". "Dosa under 200" is about one search, and "two dosas under 200 each" about one order. */
+function perDishIn(message: string): number | undefined {
+  const text = plain(message);
+  if (SUPPOSING.test(text)) return undefined;
+  for (const m of text.matchAll(new RegExp(AMOUNT, 'gi'))) {
+    const part = partWith(text, m.index + m[0].lastIndexOf(m[1]!));
+    if (PER_DISH.test(part) && (CAPS.test(part) || BUDGETED.test(text)) && (!OVER.test(part) || NEGATED.test(part))) return Number(m[1]);
+  }
+  return undefined;
+}
+/** The price per dish that holds for the last of these messages. A price named in it for one request comes first; ending the budget ends this too. */
+export function dishPriceHeld(messages: string[]): number | undefined {
+  let held: number | undefined;
+  for (const [i, message] of messages.entries()) {
+    const named = perDishIn(message);
+    if (named !== undefined) held = named;
+    else if (limitsEnded(message).includes('max_total')) held = undefined;
+    else if (i === messages.length - 1 && limitsSaid(message).forOneDish !== undefined) return undefined;
+  }
+  return held;
+}
+/** Going above it is the person's choice: they name that price, or say yes after Genie named it. */
+export const mayExceedDishPrice = (price: number, message: string, lastReply: string, agreed: boolean): boolean => has(message, price) || (agreed && has(lastReply, price));
 
 /** Did the person give `n` as the price of a dish in this message, and not only as the total? When unsure, yes: then both are shown. */
 export function saysDishPrice(message: string, n: number, ordering: boolean): boolean {

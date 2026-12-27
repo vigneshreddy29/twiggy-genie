@@ -1,7 +1,8 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createHash } from 'node:crypto';
 import { namedDishes } from './cards.ts';
-import { limitChanges, limitsSaid, mayPass, saysDishPrice, type LimitType } from './limits.ts';
+import { catalogue } from './catalogue.ts';
+import { dishPriceHeld, limitChanges, limitsSaid, mayExceedDishPrice, mayPass, saysDishPrice, type LimitType } from './limits.ts';
 import type { Message, Model, ToolSpec } from './llm.ts';
 import { understand } from './query.ts';
 import { normaliseAllergens, type Diet } from './safety.ts';
@@ -218,7 +219,11 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
   const say = (text: string) => { said += text; emit({ type: 'text', text }); };
   // A limit ends with its order, so words from before the last order no longer count.
   const sinceOrder = [...state.history.filter((m) => m.role === 'user' && (!lastOrderAt || (m.at ?? '') > lastOrderAt)).map((m) => m.content), message];
+  // "Each dish under 200" is the person's word, so every search is held to it, whatever the AI sends.
+  const dishPrice = dishPriceHeld(sinceOrder);
   const use = async (name: string, args: Record<string, unknown> = {}) => {
+    if (name === 'search_restaurants' && dishPrice !== undefined && args.limit !== 1 && Number(args.max_price ?? 1) > 0)
+      args = { ...args, max_price: Math.min(dishPrice, Number(args.max_price ?? Infinity), understand(String(args.query ?? '')).maxPrice ?? Infinity) };
     const start = Date.now();
     emit({ type: 'tool_start', name });
     const result = await tools.call(name, args);
@@ -300,6 +305,7 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
     cart_restaurant: cart?.restaurant_id ? { id: cart.restaurant_id, name: cart.restaurant_name } : null,
     cart_total: cart?.total ?? 0,
     limits_the_user_stated: limits,
+    ...(dishPrice !== undefined && { price_per_dish_the_user_stated: dishPrice }),
     user_asked_to_order: wantsToOrder(message),
     dishes_shown_recently: state.seen,
     ...(usual.length && { usual_dishes: usual.map(({ dish_id, name, price, restaurant_name, times }) => ({ dish_id, name, price, restaurant: restaurant_name, times_ordered: times })) }),
@@ -381,6 +387,10 @@ export async function runTurn(state: ChatState, message: string, tools: Tools, m
       if (name === 'cancel_order' && !/\b(cancel|radd|rad)\b/i.test(message)) { answer('{"error":"The user did not ask to cancel."}'); continue; }
       // Dishes can have almost the same name, so code makes sure that "my usual" is the dish they really ordered before.
       if (name === 'add_to_cart' && usualStillMissing && !isUsual(args.dish_id)) { answer(JSON.stringify({ error: `That is not their usual. Add dish_id ${usual[0]!.dish_id} (${usual[0]!.name}) first.` })); continue; }
+      const costs = name === 'add_to_cart' ? catalogue.dish.get(String(args.dish_id)) : undefined;
+      if (costs && dishPrice !== undefined && costs.price > dishPrice && !mayExceedDishPrice(costs.price, message, lastReply, isYes(message))) {
+        answer(JSON.stringify({ error: `${costs.name} costs ₹${costs.price}, above the ₹${dishPrice} per dish the user set. Nothing was added. Offer a dish within it, or say the price and ask whether to go above it for this dish.` })); continue;
+      }
       // Limits are the user's words, not the AI's. A number of its own is dropped, and "under 250" said with the dish is added.
       if (name === 'add_to_cart') {
         const now = { max_total: (limits.max_total as number | null) ?? null, max_eta_minutes: (limits.max_eta_minutes as number | null) ?? null };
