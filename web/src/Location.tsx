@@ -23,6 +23,8 @@ function useLocate(places: Place[]) {
   return { state, ask, clear };
 }
 
+/** The city to offer. When it is only the nearest one, the person decides: it is never filled in for them. */
+const suggested = (s: 'idle' | 'asking' | Found) => (typeof s !== 'object' ? undefined : s.ok ? s.city : 'nearest' in s ? s.nearest : undefined);
 const Pin = () => <svg className="pin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 14.5S3 9.9 3 6.4a5 5 0 0 1 10 0c0 3.5-5 8.1-5 8.1Z" fill="none" stroke="currentColor" strokeWidth="1.5" /><circle cx="8" cy="6.4" r="1.6" fill="currentColor" /></svg>;
 const PRIVATE = 'Your browser asks you first. Only the city is saved; your exact location stays on this device.';
 
@@ -45,6 +47,7 @@ export function Locator({ user, places, onMove, onAddress }: { user: { city: str
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); document.removeEventListener('keydown', key); };
   }, [open]);
 
+  const near = suggested(state);
   const ownAddress = user.address !== `${user.city} city centre`;
   const move = async (city: string, sure = false) => {
     clear(); setError(null);
@@ -59,7 +62,7 @@ export function Locator({ user, places, onMove, onAddress }: { user: { city: str
     {open && <div className="places" role="dialog" aria-labelledby={title}><h2 id={title}>Where should food go?</h2>
       <button type="button" className="secondary wide" disabled={state === 'asking' || saving !== ''} onClick={() => { setAsked(''); setError(null); void ask(); }}>{state === 'asking' ? 'Finding your city' : 'Use current location'}</button>
       <div role="status">{typeof state === 'object' ? <div className={state.ok ? 'nearby' : 'caution'}><p>{explain(state)}{state.ok && state.city === user.city && ' It is already selected.'}</p>
-        {state.ok && state.city !== user.city && <button type="button" className="primary" onClick={() => void move(state.city)}>Deliver in {state.city}</button>}</div> : <p className="muted">{PRIVATE}</p>}</div>
+        {near && near !== user.city && <button type="button" className="primary" onClick={() => void move(near)}>Deliver in {near}</button>}</div> : <p className="muted">{PRIVATE}</p>}</div>
       {asked && <div className="caution" role="alert"><p>Changing to {asked} removes your address, “{user.address}”.</p><button type="button" className="primary" onClick={() => void move(asked, true)}>Change to {asked}</button> <button type="button" className="link" onClick={() => setAsked('')}>Keep {user.city}</button></div>}
       <Problem error={error} />
       <ul aria-label="Cities we deliver in">{places.map((p) => <li key={p.name}><button type="button" aria-pressed={p.name === user.city} disabled={saving !== ''} onClick={() => void move(p.name)}>{saving === p.name ? 'Changing' : p.name}</button></li>)}</ul>
@@ -72,7 +75,8 @@ export function Locator({ user, places, onMove, onAddress }: { user: { city: str
 export function CityField({ places, value, onChange }: { places: Place[]; value: string; onChange: (city: string) => void }) {
   const { state, ask, clear } = useLocate(places);
   const pick = (city: string) => { keepCity(city); onChange(city); };
+  const near = suggested(state);
   return <div className="city-field"><label>City<select value={value} onChange={(e) => { clear(); pick(e.target.value); }}>{places.map((p) => <option key={p.name}>{p.name}</option>)}</select></label>
     <button type="button" className="link" disabled={state === 'asking'} title={PRIVATE} onClick={() => void ask().then((f) => { if (f?.ok) pick(f.city); })}><Pin />{state === 'asking' ? 'Finding your city' : 'Use current location'}</button>
-    <div role="status">{typeof state === 'object' && <p className={state.ok ? 'muted' : 'caution'}>{explain(state)}{state.ok && ' You can change it.'}</p>}</div></div>;
+    <div role="status">{typeof state === 'object' && <p className={state.ok ? 'muted' : 'caution'}>{explain(state)}{state.ok && ' You can change it.'}{!state.ok && near && (near === value ? ` ${near} is selected.` : <> <button type="button" onClick={() => { clear(); pick(near); }}>Use {near}</button></>)}</p>}</div></div>;
 }

@@ -17,7 +17,7 @@ const offers = (dishes: Dish[], from: string) => dishes.map((d) => (from === 'se
 const ENGLISH = {
   preview: (p: Preview) => `Here is your order from ${p.restaurant_name}: ${items(p)}. Total ₹${p.total}, about ${p.eta_minutes} minutes, to ${p.address}.`
     + `${p.over_budget ? ' This is above your usual budget.' : ''} Shall I place it? Reply yes to confirm.`,
-  placed: (o: Order) => `Order placed. ${o.restaurant_name} has it, and it should arrive in about ${o.eta_minutes} minutes. Your order number is ${o.order_id}.`,
+  placed: (o: Order) => `Order placed. Thanks for ordering with Twiggy Genie! ${o.restaurant_name} has it, and it should arrive in about ${o.eta_minutes} minutes. Your order number is ${o.order_id}.`,
   large: (total: number) => `This is a large order: ₹${total}. Are you sure? Reply yes once more to place it.`,
   notPlaced: (reason: string) => `I did not place the order. ${reason} Ask me to preview it again when you are ready.`,
   nuts: 'I will avoid both peanuts and tree nuts.',

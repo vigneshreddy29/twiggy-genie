@@ -38,9 +38,9 @@ test('suburbs count as their city; other towns are explained, not guessed', () =
   }
 });
 
-test('a rough or broken position is not turned into a city', () => {
+test('a rough position is offered as a question, never taken as the answer; a broken one is not used', () => {
   const blr = cities.find((c) => c.name === 'Bengaluru')!;
-  for (const accuracy of [REACH_KM * 1000 + 1, Infinity, NaN]) assert.deepEqual(cityNear(cities, at(blr.lat, blr.lng, accuracy)), { ok: false, why: 'vague' });
+  for (const accuracy of [REACH_KM * 1000 + 1, Infinity, NaN]) assert.deepEqual(cityNear(cities, at(blr.lat, blr.lng, accuracy)), { ok: false, why: 'vague', nearest: 'Bengaluru' });
   assert.deepEqual(cityNear(cities, at(NaN, 77)), { ok: false, why: 'unavailable' });
 });
 
@@ -53,6 +53,21 @@ test('every way the browser can fail gives a clear reason and points to choosing
     assert.deepEqual(found, { ok: false, why });
     assert.match(explain(found), /choose your city/i);
   }
+});
+
+test('when the quick answer is rough, late or missing, the device is asked once more, precisely', async () => {
+  const pune = { coords: { latitude: 18.52, longitude: 73.86, accuracy: 40 } }, rough = { coords: { latitude: 17.39, longitude: 78.48, accuracy: 90_000 } };
+  const device = (first: (done: any, failed: any) => void, second: (done: any, failed: any) => void) => { const precise: boolean[] = []; return { precise, getCurrentPosition: (done: any, failed: any, o: any) => { precise.push(o.enableHighAccuracy); (precise.length === 1 ? first : second)(done, failed); } }; };
+  for (const first of [(d: any) => d(rough), (_: any, f: any) => f({ code: 2 }), (_: any, f: any) => f({ code: 3 })]) {
+    const geo = device(first, (d) => d(pune));
+    assert.deepEqual(await locate(cities, geo as any, true), { ok: true, city: 'Pune' });
+    assert.deepEqual(geo.precise, [false, true]);
+  }
+  const still = await locate(cities, device((d) => d(rough), (_, f) => f({ code: 3 })) as any, true);
+  assert.deepEqual(still, { ok: false, why: 'vague', nearest: 'Hyderabad' }, 'a rough answer is worth more than none');
+  const refused = device((_, f) => f({ code: 1 }), (d) => d(pune));
+  assert.deepEqual(await locate(cities, refused as any, true), { ok: false, why: 'denied' });
+  assert.equal(refused.precise.length, 1, 'a person who said no is not asked again');
 });
 
 test('the page may ask for a location, embedded pages may not, and six city centres are offered', async () => {
